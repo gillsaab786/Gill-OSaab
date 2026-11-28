@@ -42,28 +42,28 @@ Popup {
         width: parent.width
         columns: 2
         spacing: 10
-        Tile { width: (parent.width - 10) / 2; icon: "wifi"; label: "Wi-Fi"; detail: cc.wifiOn ? "On" : "Off"; on: cc.wifiOn
+        Tile { width: (parent.width - 10) / 2; icon: "wifi"; label: "Wi-Fi"; settingsPage: "wifi"; detail: cc.wifiOn ? "On" : "Off"; on: cc.wifiOn
             onToggled: { cc.wifiOn = !cc.wifiOn; ShellState.run("nmcli radio wifi " + (cc.wifiOn ? "on" : "off")) } }
-        Tile { width: (parent.width - 10) / 2; icon: "bluetooth"; label: "Bluetooth"; detail: cc.btOn ? "On" : "Off"; on: cc.btOn
+        Tile { width: (parent.width - 10) / 2; icon: "bluetooth"; label: "Bluetooth"; settingsPage: "bluetooth"; detail: cc.btOn ? "On" : "Off"; on: cc.btOn
             onToggled: { cc.btOn = !cc.btOn; ShellState.run("bluetoothctl power " + (cc.btOn ? "on" : "off")) } }
-        Tile { width: (parent.width - 10) / 2; icon: "moon"; label: "Focus"; detail: ShellState.doNotDisturb ? "Do Not Disturb" : "Off"
+        Tile { width: (parent.width - 10) / 2; icon: "moon"; label: "Focus"; settingsPage: "notifications"; detail: ShellState.doNotDisturb ? "Do Not Disturb" : "Off"
             on: ShellState.doNotDisturb; onToggled: ShellState.doNotDisturb = !ShellState.doNotDisturb }
-        Tile { width: (parent.width - 10) / 2; icon: "darkmode"; label: "Dark Mode"; detail: Theme.dark ? "On" : "Off"; on: Theme.dark
+        Tile { width: (parent.width - 10) / 2; icon: "darkmode"; label: "Dark Mode"; settingsPage: "appearance"; detail: Theme.dark ? "On" : "Off"; on: Theme.dark
             onToggled: Theme.set("mode", Theme.dark ? "light" : "dark") }
-        Tile { width: (parent.width - 10) / 2; icon: "gamepad"; label: "Game Mode"; detail: "Switch now"
+        Tile { width: (parent.width - 10) / 2; icon: "gamepad"; label: "Game Mode"; settingsPage: "game"; detail: "Switch now"
             onToggled: { ShellState.closeAll(); ShellState.run("gosaab-game-mode || steamos-session-select gamescope") } }
-        Tile { width: (parent.width - 10) / 2; icon: "shield"; label: "VPN"; visible: cc.vpnEnabled
+        Tile { width: (parent.width - 10) / 2; icon: "shield"; label: "VPN"; settingsPage: "vpn"; visible: cc.vpnEnabled
             detail: cc.vpnName === "" ? "Add one in Settings" : (cc.vpnOn ? cc.vpnName : "Off"); on: cc.vpnOn
             onToggled: {
                 if (cc.vpnName === "") { ShellState.closeAll(); ShellState.run("gosaab-settings vpn"); return }
                 cc.vpnOn = !cc.vpnOn
                 Quickshell.execDetached(["nmcli", "connection", cc.vpnOn ? "up" : "down", "id", cc.vpnName]) // no shell: names can't run commands
             } }
-        Tile { width: (parent.width - 10) / 2; icon: "screenoff"; label: "Screen Off"; detail: "Wakes when done"
+        Tile { width: (parent.width - 10) / 2; icon: "screenoff"; label: "Screen Off"; settingsPage: "screen-off"; detail: "Wakes when done"
             onToggled: { ShellState.closeAll(); ShellState.run("gosaab-screen-off") } }
-        Tile { width: (parent.width - 10) / 2; icon: "keyboard"; label: "Keyboard"; detail: "Type with touch"
+        Tile { width: (parent.width - 10) / 2; icon: "keyboard"; label: "Keyboard"; settingsPage: "keyboard"; detail: "Type with touch"
             onToggled: { ShellState.closeAll(); ShellState.toggleKeyboard() } }
-        Tile { width: (parent.width - 10) / 2; icon: "glasses"; label: "Glasses"; detail: "XREAL mode"
+        Tile { width: (parent.width - 10) / 2; icon: "glasses"; label: "Glasses"; settingsPage: "glasses"; detail: "XREAL mode"
             onToggled: { ShellState.closeAll(); ShellState.run("gosaab-settings glasses") } }
     }
 

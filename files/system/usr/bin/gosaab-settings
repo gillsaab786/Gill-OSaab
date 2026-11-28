@@ -187,6 +187,34 @@ class Backend:
             pass
         return default
 
+    # ---- Wi-Fi and Bluetooth (NetworkManager and BlueZ command-line tools)
+    @staticmethod
+    def _out(cmd, timeout=15):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+
+    def wifi_on(self):
+        return self._out(["nmcli", "radio", "wifi"]).strip() == "enabled"
+
+    def wifi_networks(self):
+        """[{ssid, signal, secure, active}] strongest first, one per name."""
+        out = self._out(["nmcli", "-t", "-e", "yes", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"])
+        return parse_wifi(out)
+
+    def bt_on(self):
+        return "Powered: yes" in self._out(["bluetoothctl", "show"])
+
+    def bt_devices(self):
+        """[{mac, name, paired, connected}]"""
+        devs = parse_bt_devices(self._out(["bluetoothctl", "devices"]))
+        paired = {d["mac"] for d in parse_bt_devices(self._out(["bluetoothctl", "devices", "Paired"]))}
+        conn = {d["mac"] for d in parse_bt_devices(self._out(["bluetoothctl", "devices", "Connected"]))}
+        for d in devs:
+            d["paired"], d["connected"] = d["mac"] in paired, d["mac"] in conn
+        return sorted(devs, key=lambda d: (not d["connected"], not d["paired"], d["name"].lower()))
+
     def display_scale(self):
         try:
             out = subprocess.run(["/usr/libexec/gill-osaab/gosaab-display-scale", "get"], capture_output=True,
@@ -583,6 +611,11 @@ def draw_glyph(p, name, size):
         poly(8.8, 12, 11.2, 14.4, 15.5, 9.6)
     elif name == "folder":
         poly(3, 7, 3, 18.5, 21, 18.5, 21, 8.5, 11.5, 8.5, 9.5, 5.5, 4.5, 5.5, 3, 7)
+    elif name == "wifi":
+        arc(12, 19, 13, 50, 80)
+        arc(12, 19, 8.5, 50, 80)
+        arc(12, 19, 4, 50, 80)
+        circle(12, 19, 1.3, fill=True)
     elif name == "globe":
         circle(12, 12, 8.5)
         p.drawEllipse(pt(12, 12), 3.8 * k, 8.5 * k)
@@ -1184,8 +1217,46 @@ class Page(QScrollArea):
 
 
 # ------------------------------------------------------------------ window
+def parse_wifi(out):
+    """nmcli -t -e yes -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list -> networks, strongest first, one per name."""
+    best = {}
+    for line in out.splitlines():
+        parts, cur = [], ""
+        i = 0
+        while i < len(line):  # split on ':' that isn't escaped as '\:'
+            if line[i] == "\\" and i + 1 < len(line):
+                cur += line[i + 1]
+                i += 2
+                continue
+            if line[i] == ":":
+                parts.append(cur)
+                cur = ""
+            else:
+                cur += line[i]
+            i += 1
+        parts.append(cur)
+        if len(parts) < 4 or not parts[1]:
+            continue
+        net = {"ssid": parts[1], "signal": int(parts[2] or 0) if parts[2].isdigit() else 0,
+               "secure": parts[3] not in ("", "--"), "active": parts[0].strip() == "*"}
+        old = best.get(net["ssid"])
+        if old is None or net["active"] or (not old["active"] and net["signal"] > old["signal"]):
+            best[net["ssid"]] = net
+    return sorted(best.values(), key=lambda n: (not n["active"], -n["signal"]))
+
+
+def parse_bt_devices(out):
+    devs = []
+    for line in out.splitlines():
+        bits = line.split(" ", 2)
+        if len(bits) >= 2 and bits[0] == "Device" and len(bits[1]) == 17:
+            devs.append({"mac": bits[1], "name": bits[2] if len(bits) > 2 else bits[1]})
+    return devs
+
+
 PAGES = [
     # title, tile colour, glyph (drawn by draw_glyph), letter. Updates and Problems sit at the bottom.
+    ("Wi-Fi & Bluetooth", "#0A84FF", "wifi", "W"),
     ("Device", "#30D158", "chip", "D"),
     ("Apps & Security", "#5E5CE6", "shield", "S"),
     ("App Folders", "#64D2FF", "folder", "F"),
@@ -1249,7 +1320,7 @@ class Settings(QMainWindow):
         layout.addWidget(self.stack, 1)
         self.setCentralWidget(root)
 
-        builders = [self.page_device, self.page_security, self.page_folders,
+        builders = [self.page_network, self.page_device, self.page_security, self.page_folders,
                     self.page_vpn_cloud, self.page_glasses, self.page_notifications, self.page_screen,
                     self.page_appearance, self.page_gamemode, self.page_lights, self.page_shortcuts, self.page_optional,
                     self.page_updates, self.page_translation, self.page_drivers, self.page_problems, self.page_about]
@@ -1742,6 +1813,128 @@ class Settings(QMainWindow):
         p.section("Firmware and BIOS", actions)
         p.finish()
         return p
+
+    PAGE_ALIASES = {"wifi": "Wi-Fi & Bluetooth", "bluetooth": "Wi-Fi & Bluetooth", "network": "Wi-Fi & Bluetooth",
+                    "game": "Game Mode", "keyboard": "Appearance", "dark": "Appearance", "focus": "Notifications",
+                    "display": "Appearance"}
+
+    def open_page(self, want):
+        """gosaab-settings wifi | bluetooth | vpn | game | screen-off | keyboard | glasses | about ..."""
+        norm = lambda t: "".join(ch for ch in t.lower() if ch.isalnum())  # noqa: E731
+        target = self.PAGE_ALIASES.get(norm(want), "")
+        for i, page in enumerate(PAGES):
+            if (target and page[0] == target) or (not target and norm(want).rstrip("s") in norm(page[0])):
+                self.nav.setCurrentRow(i)
+                return True
+        return False
+
+    def page_network(self):
+        """Wi-Fi networks to join, Bluetooth devices to pair - like macOS's Wi-Fi and Bluetooth panes."""
+        p = Page("Wi-Fi & Bluetooth")
+        self.wifi_switch = Switch()
+        self.wifi_switch.set_quiet(self.backend.wifi_on() if hasattr(self.backend, "wifi_on") else False)
+        self.wifi_switch.toggled.connect(lambda on: (self.backend.run(["nmcli", "radio", "wifi", "on" if on else "off"]),
+                                                     self.fill_wifi()))
+        p.section("Wi-Fi", [Row("Wi-Fi", "Connect to the internet without a cable.", self.wifi_switch)])
+        self.wifi_holder = QWidget()
+        self.wifi_lay = QVBoxLayout(self.wifi_holder)
+        self.wifi_lay.setContentsMargins(0, 0, 0, 0)
+        p.lay.addWidget(self.wifi_holder)
+        rescan = p.button("Look for networks again")
+        rescan.clicked.connect(lambda: self.backend.run_async(["nmcli", "dev", "wifi", "rescan"], self,
+                                                              lambda _c: self.fill_wifi()))
+        self.bt_switch = Switch()
+        self.bt_switch.set_quiet(self.backend.bt_on() if hasattr(self.backend, "bt_on") else False)
+        self.bt_switch.toggled.connect(lambda on: (self.backend.run(["bluetoothctl", "power", "on" if on else "off"]),
+                                                   self.fill_bt()))
+        p.section("Bluetooth", [Row("Bluetooth", "Headphones, controllers, keyboards and mice.", self.bt_switch)])
+        self.bt_holder = QWidget()
+        self.bt_lay = QVBoxLayout(self.bt_holder)
+        self.bt_lay.setContentsMargins(0, 0, 0, 0)
+        p.lay.addWidget(self.bt_holder)
+        self.bt_scan = p.button("Find new devices")
+        self.bt_scan.clicked.connect(self.scan_bt)
+        self.fill_wifi()
+        self.fill_bt()
+        p.finish()
+        return p
+
+    def _clear(self, lay):
+        while lay.count():
+            w = lay.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+
+    def fill_wifi(self):
+        self._clear(self.wifi_lay)
+        if not self.wifi_switch.isChecked():
+            return
+        nets = self.backend.wifi_networks() if hasattr(self.backend, "wifi_networks") else []
+        rows = []
+        for n in nets[:20]:
+            bars = "▂▄▆█"[: max(1, min(4, (n["signal"] + 24) // 25))]
+            if n["active"]:
+                btn = QPushButton("Disconnect")
+                btn.clicked.connect(lambda _=False, ssid=n["ssid"]: self.wifi_action(["nmcli", "con", "down", "id", ssid]))
+            else:
+                btn = QPushButton("Join")
+                btn.clicked.connect(lambda _=False, net=n: self.join_wifi(net))
+            rows.append(Row(("✓  " if n["active"] else "") + n["ssid"],
+                            f"{bars}  {'Secured' if n['secure'] else 'Open'}" + ("  ·  Connected" if n["active"] else ""),
+                            btn))
+        if not rows:
+            rows = [Row("No networks found", "Make sure Wi-Fi is on, then look again.")]
+        self.wifi_lay.addWidget(Card(rows))
+
+    def join_wifi(self, net):
+        from PySide6.QtWidgets import QInputDialog
+        cmd = ["nmcli", "dev", "wifi", "connect", net["ssid"]]
+        if net["secure"]:
+            pw, ok = QInputDialog.getText(self, "Join " + net["ssid"], f"Password for “{net['ssid']}”:",
+                                          QLineEdit.Password)
+            if not ok:
+                return
+            cmd += ["password", pw]
+        self.wifi_action(cmd)
+
+    def wifi_action(self, cmd):
+        def done(code):
+            if code != 0:
+                QMessageBox.warning(self, "Wi-Fi", "Couldn't connect. Check the password and try again.")
+            self.fill_wifi()
+        self.backend.run_async(cmd, self, done)
+
+    def fill_bt(self):
+        self._clear(self.bt_lay)
+        on = self.bt_switch.isChecked()
+        self.bt_scan.setEnabled(on)
+        if not on:
+            return
+        devs = self.backend.bt_devices() if hasattr(self.backend, "bt_devices") else []
+        rows = []
+        for d in devs[:20]:
+            if d["connected"]:
+                btn, cmd = QPushButton("Disconnect"), ["bluetoothctl", "disconnect", d["mac"]]
+            elif d["paired"]:
+                btn, cmd = QPushButton("Connect"), ["bluetoothctl", "connect", d["mac"]]
+            else:
+                btn, cmd = QPushButton("Pair"), ["sh", "-c", f"bluetoothctl pair {d['mac']} && bluetoothctl trust "
+                                                             f"{d['mac']} && bluetoothctl connect {d['mac']}"]
+            btn.clicked.connect(lambda _=False, c=cmd: self.backend.run_async(c, self, lambda _code: self.fill_bt()))
+            state = "Connected" if d["connected"] else "Paired" if d["paired"] else "Not paired"
+            rows.append(Row(d["name"], state, btn))
+        if not rows:
+            rows = [Row("No devices yet", "Put your headphones or controller in pairing mode, then Find new devices.")]
+        self.bt_lay.addWidget(Card(rows))
+
+    def scan_bt(self):
+        self.bt_scan.setEnabled(False)
+        self.bt_scan.setText("Looking for devices…")
+
+        def done(_code):
+            self.bt_scan.setText("Find new devices")
+            self.fill_bt()
+        self.backend.run_async(["bluetoothctl", "--timeout", "12", "scan", "on"], self, done)
 
     def page_device(self):
         p = Page("Device")
@@ -3069,10 +3262,7 @@ def main():
     # open a page directly: gosaab-settings vpn | about | game | folders | glasses ...
     want = (sys.argv[1] if len(sys.argv) > 1 else "").lower()
     if want:
-        for i, page in enumerate(PAGES):
-            if want.rstrip("s") in page[0].lower() or (want == "game" and page[0] == "Game Mode"):
-                w.nav.setCurrentRow(i)
-                break
+        w.open_page(want)
     w.show()
     return app.exec()
 

@@ -166,8 +166,10 @@ PanelWindow {
                                             anchors.horizontalCenter: parent.horizontalCenter
                                             width: 72; height: 72
                                             source: Theme.icon(modelData.icon, "application-x-executable"); label: Theme.displayName(modelData)
-                                            scale: appMouse.pressed ? 0.88 : appMouse.containsMouse ? 1.06 : 1
-                                            Behavior on scale { NumberAnimation { duration: Theme.fast } }
+                                            // grows clearly under the pointer (it was a barely-visible 6%)
+                                            scale: appMouse.pressed ? 0.9 : appMouse.containsMouse ? 1.24 : 1
+                                            z: appMouse.containsMouse ? 1 : 0
+                                            Behavior on scale { SpringAnimation { spring: 4.5; damping: 0.32; epsilon: 0.002 } }
                                         }
                                         Text {
                                             anchors.horizontalCenter: parent.horizontalCenter

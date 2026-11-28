@@ -290,13 +290,6 @@ for name, ok in [("Mission Control spreads the windows out", a > 0.05), ("clicki
     print(("PASS: " if ok else "FAIL: ") + name)
 sys.exit(0 if a > 0.05 and b < 0.01 else 1)
 EOF7
-  # Mission Control: clicking another window's thumbnail brings *that* window to the front (on a GPD
-  # every pick went back to the app you were in)
-  F=($(lights 30-three-windows))
-  echo overview >>"$CLICKS"; sleep 1.2; shot 32b-mission-control-again
-  click 500 290; sleep 1.2; shot 32c-picked-window-1   # inside "Window 1" (top left in Mission Control)
-  G=($(lights 32c-picked-window-1)); echo "front window before: ${F[*]:-none}, after picking: ${G[*]:-none}"
-  check "Mission Control: picking another window brings it to the front" "[ \${#G[@]} -eq 6 ] && [ \"\${G[*]}\" != \"\${F[*]}\" ]"
   # Spaces: slide to space 2 (empty), open a window there, slide back, send a window to space 3
   echo "ws 2" >>"$CLICKS"; sleep 1.2; shot 33-space-2
   foot -W 70x16 -T "On space 2" -e sh -c 'sleep 300' & sleep 1.5; shot 34-space-2-window
@@ -321,6 +314,14 @@ for name, ok in checks:
     print(("PASS: " if ok else "FAIL: ") + name)
 sys.exit(0 if all(ok for _, ok in checks) else 1)
 EOF9
+  # Mission Control: clicking another window's thumbnail brings *that* window to the front (on a GPD
+  # every pick went back to the app you were in)
+  echo "ws 1" >>"$CLICKS"; sleep 1.0; shot 37m-before-pick
+  F=($(lights 37m-before-pick))
+  echo overview >>"$CLICKS"; sleep 1.2; shot 32b-mission-control-again
+  click 480 540; sleep 1.2; shot 32c-picked-window-1   # left half: "Window 1" (Window 3 went to space 3)
+  G=($(lights 32c-picked-window-1)); echo "front window before: ${F[*]:-none}, after picking: ${G[*]:-none}"
+  check "Mission Control: picking another window brings it to the front" "[ \${#G[@]} -eq 6 ] && [ \"\${G[*]}\" != \"\${F[*]}\" ]"
   # touch: swipe up from the bottom edge opens Mission Control; the touch makes title bars big
   echo "swipe 960 1075 960 850" >>"$CLICKS"; sleep 1.2; shot 37b-edge-swipe
   BIG=($(lights 37b-edge-swipe)); echo "touch-size lights: ${BIG[*]:-none}"

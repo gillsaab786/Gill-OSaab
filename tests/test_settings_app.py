@@ -351,7 +351,7 @@ class SettingsApp(unittest.TestCase):
 
     def test_every_page_builds(self):
         w = self.gs.Settings(FakeBackend())
-        self.assertEqual(w.stack.count(), 17)
+        self.assertEqual(w.stack.count(), 18)
         titles = [w.nav.item(i).text() for i in range(w.nav.count())]
         self.assertEqual([t.split(" (")[0] for t in titles[-5:]], ["System Update", "Translation Update", "Drivers Update", "Problems", "About"])
         for i in range(14):
@@ -492,6 +492,35 @@ class NewPages(unittest.TestCase):
         self.assertTrue(titles[-2].startswith("Problems (1)"))  # second last, above About
         w.copy_report(self.gs.QPushButton())
         self.assertIn("foot crashed", self.app.clipboard().text() or "foot crashed")
+
+    def test_wifi_list_parsing(self):
+        out = ("*:Home\\:5G:78:WPA2\n:Cafe:40:--\n:Home\\:5G:30:WPA2\n::55:WPA2\n:Office:91:WPA3\n")
+        nets = self.gs.parse_wifi(out)
+        self.assertEqual([n["ssid"] for n in nets], ["Home:5G", "Office", "Cafe"])
+        self.assertTrue(nets[0]["active"] and nets[0]["secure"])
+        self.assertFalse(nets[2]["secure"])
+        devs = self.gs.parse_bt_devices("Device AA:BB:CC:DD:EE:FF Xbox Wireless Controller\nController 11:22 x\n")
+        self.assertEqual(devs, [{"mac": "AA:BB:CC:DD:EE:FF", "name": "Xbox Wireless Controller"}])
+
+    def test_network_page_lists_networks_and_devices(self):
+        b = FakeBackend()
+        b.wifi_on = lambda: True
+        b.wifi_networks = lambda: [{"ssid": "Home", "signal": 80, "secure": True, "active": True},
+                                   {"ssid": "Cafe", "signal": 40, "secure": False, "active": False}]
+        b.bt_on = lambda: True
+        b.bt_devices = lambda: [{"mac": "AA:BB:CC:DD:EE:FF", "name": "Pods", "paired": True, "connected": False}]
+        w = self.gs.Settings(b)
+        texts = [r.title_text for r in w.wifi_holder.findChildren(self.gs.Row)]
+        self.assertEqual(texts, ["✓  Home", "Cafe"])
+        self.assertEqual([r.title_text for r in w.bt_holder.findChildren(self.gs.Row)], ["Pods"])
+
+    def test_control_centre_opens_the_right_page(self):
+        w = self.gs.Settings(FakeBackend())
+        for want, title in [("wifi", "Wi-Fi & Bluetooth"), ("bluetooth", "Wi-Fi & Bluetooth"), ("game", "Game Mode"),
+                            ("keyboard", "Appearance"), ("screen-off", "Screen Off"), ("notifications", "Notifications"),
+                            ("glasses", "Glasses"), ("vpn", "VPN & Cloud")]:
+            self.assertTrue(w.open_page(want), want)
+            self.assertEqual(self.gs.PAGES[w.nav.currentRow()][0], title, want)
 
     def test_on_screen_keyboard_options(self):
         b = FakeBackend()

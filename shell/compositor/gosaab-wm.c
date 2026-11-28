@@ -705,8 +705,10 @@ static void apply_toplevel_visual(struct gs_toplevel *t, float scale, float alph
 	int sth = (int)lroundf(th * scale);
 
 	titlebar_layout(t, dx, dy, scale, alpha);
-	wlr_scene_node_set_position(&t->xdg_tree->node,
-		dx + (int)lroundf(-geo->x * scale), dy + sth + (int)lroundf(-geo->y * scale));
+	/* The xdg tree's origin is already the window geometry's corner: wlroots' scene xdg helper moves
+	 * the surface by -geometry itself. Subtracting the geometry again put windows with shadow insets
+	 * off their frame - Chromium/Brave (geometry 16,10) sat 16 px left of its title bar on a GPD. */
+	wlr_scene_node_set_position(&t->xdg_tree->node, dx, dy + sth);
 	bool clip_on = (title_h(t) > 0 || t->maximized || t->fullscreen) && geo->width > 0 && geo->height > 0;
 	/* Show only the window geometry under a Gill(OS) title bar, so the app lines up with its frame
 	 * (Brave/Chromium kept CSD-style insets around its page and stuck out past the frame on a GPD).
@@ -717,11 +719,6 @@ static void apply_toplevel_visual(struct gs_toplevel *t, float scale, float alph
 			(clip_on && memcmp(&t->clip_box, geo, sizeof(*geo)) != 0))) {
 		struct wlr_scene_node *surface_tree = wl_container_of(t->xdg_tree->children.next, surface_tree, link);
 		wlr_scene_subsurface_tree_set_clip(surface_tree, clip_on ? geo : NULL);
-		/* scenefx draws a clipped surface from the clip's corner, at the tree's origin: move the surface
-		 * tree by the clip offset so the shown part stays where it belongs. Without this Chromium/Brave
-		 * (geometry 16,10 inside a 1000x650 surface of shadow) sat 16 px left of its frame - on a GPD
-		 * and in CI. Popups (menus) hang off the xdg tree and are unaffected. */
-		wlr_scene_node_set_position(surface_tree, clip_on ? geo->x : 0, clip_on ? geo->y : 0);
 		t->clip_on = clip_on;
 		t->clip_box = *geo;
 	}

@@ -8,6 +8,8 @@ Rectangle {
     property string detail: ""
     property bool on: false
     signal toggled()
+    // double-click (or press and hold with a finger) opens this setting's page in Gill(OS) Settings
+    property string settingsPage: ""
     implicitHeight: 68
     radius: 34
     scale: mouse.pressed ? 0.95 : 1
@@ -39,6 +41,18 @@ Rectangle {
     }
     GlassRim { radius: 34; strength: 0.6 }
     onOnChanged: if (on) pop.restart()
+    function openSettings() {
+        if (settingsPage === "") return
+        ShellState.haptic("toggle")
+        ShellState.closeAll()
+        ShellState.run("gosaab-settings " + settingsPage)
+    }
+    // a single click waits a moment so a double-click can open Settings without flipping the switch
+    Timer { id: single; interval: settingsPage !== "" ? 230 : 0; onTriggered: { ShellState.haptic("toggle"); tile.toggled() } }
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true
-        onClicked: { ShellState.haptic("toggle"); tile.toggled() } }
+        property bool held: false
+        onPressed: held = false
+        onPressAndHold: { held = true; single.stop(); tile.openSettings() }
+        onClicked: if (!held) { if (tile.settingsPage === "") { ShellState.haptic("toggle"); tile.toggled() } else single.restart() }
+        onDoubleClicked: { single.stop(); tile.openSettings() } }
 }
