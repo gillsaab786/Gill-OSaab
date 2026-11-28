@@ -4228,6 +4228,8 @@ static int test_click_tick(void *data) {
 				reveal_update(server);
 				process_cursor_motion(server, (uint32_t)now_ms());
 				wlr_seat_pointer_notify_frame(server->seat); /* apps act on pointer events at the frame */
+				wlr_log(WLR_INFO, "test move %.0f,%.0f: pointer focus %p, caps %u", x, y,
+					(void *)server->seat->pointer_state.focused_surface, server->seat->capabilities);
 			} else if (strncmp(line, "touchreset", 10) == 0) { /* the touch buttons' time ran out */
 				chrome_set(server, false);
 			} else if (sscanf(line, "swipe %lf %lf %lf %lf", &x, &y, &x2, &y2) == 4) { /* one finger swipe */

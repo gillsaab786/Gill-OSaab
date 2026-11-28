@@ -319,7 +319,7 @@ EOF9
   echo "ws 1" >>"$CLICKS"; sleep 1.0; shot 37m-before-pick
   F=($(lights 37m-before-pick))
   echo overview >>"$CLICKS"; sleep 1.2; shot 32b-mission-control-again
-  click 480 540; sleep 1.2; shot 32c-picked-window-1   # left half: "Window 1" (Window 3 went to space 3)
+  click 960 290; sleep 1.2; shot 32c-picked-window-1   # "Window 1", top middle (Window 3 went to space 3)
   G=($(lights 32c-picked-window-1)); echo "front window before: ${F[*]:-none}, after picking: ${G[*]:-none}"
   check "Mission Control: picking another window brings it to the front" "[ \${#G[@]} -eq 6 ] && [ \"\${G[*]}\" != \"\${F[*]}\" ]"
   # touch: swipe up from the bottom edge opens Mission Control; the touch makes title bars big
