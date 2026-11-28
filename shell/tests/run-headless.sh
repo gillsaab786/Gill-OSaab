@@ -401,7 +401,8 @@ if command -v qs >/dev/null; then
   # a session bus, for notifications
   DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address 2>/dev/null) && export DBUS_SESSION_BUS_ADDRESS
   rm -f "$XDG_RUNTIME_DIR/gosaab-wm.socket"
-  "$BUILD/gosaab-wm" -s "swaybg -i $WALL -m fill" >"$OUT/gosaab-wm-shell.log" 2>&1 &
+  : >"$CLICKS"  # a fresh hook file: this compositor replays it from the start
+  GOSAAB_TEST_CLICKS=$CLICKS "$BUILD/gosaab-wm" -s "swaybg -i $WALL -m fill" >"$OUT/gosaab-wm-shell.log" 2>&1 &
   WM=$!
   for _ in $(seq 1 50); do [ -s "$XDG_RUNTIME_DIR/gosaab-wm.socket" ] && break; sleep 0.1; done
   export WAYLAND_DISPLAY=$(cat "$XDG_RUNTIME_DIR/gosaab-wm.socket")
