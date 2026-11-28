@@ -2204,17 +2204,24 @@ class Settings(QMainWindow):
                                          cmd + "; echo; read -p 'Press Enter to close.' x"], wait=False)
 
     def face_section(self, p, face):
-        if not face.get("available") and not face.get("camera"):
-            p.section("Face unlock", [Row("Not available on this device", "Face unlock needs an infrared "
-                                          "(Windows Hello) camera; an ordinary camera can be fooled by a photo.")])
+        if not face.get("camera") and not face.get("ordinary_camera"):
+            p.section("Face unlock", [Row("No camera found", "Face unlock needs a camera: best an infrared "
+                                          "(Windows Hello) one, which a photo can't fool.")])
             return
-        if not face.get("camera"):
-            p.section("Face unlock", [Row("No infrared camera found", "Face unlock needs an infrared (Windows "
-                                          "Hello) camera, for safety.")])
-            return
+        rows = []
+        # Camera: infrared only (safe), or allow an ordinary webcam (a photo of you could unlock it)
+        if not face.get("infrared") or face.get("camera_mode") == "any":
+            self.face_cam = segmented([("ir", "Infrared only"), ("any", "Allow ordinary camera")],
+                                      face.get("camera_mode", "ir"), self.set_face_camera)
+            rows.append(Row("Camera", "An ordinary camera works on any PC, but a photo or video of your face "
+                            "could unlock it. Infrared (Windows Hello) cameras can't be fooled that way.",
+                            self.face_cam))
+            if not face.get("camera"):
+                p.section("Face unlock", rows + [Row("No infrared camera on this PC",
+                                                     f"Ordinary camera found: {face.get('ordinary_camera')}.")])
+                return
         faces = face.get("faces") or []
         most = face.get("max", 5)
-        rows = []
         for f in faces:
             rm = QPushButton("Remove")
             rm.setObjectName("pill")
@@ -2224,15 +2231,40 @@ class Settings(QMainWindow):
         add.setObjectName("pill" if faces else "primary")
         add.setEnabled(len(faces) < most)
         add.clicked.connect(self.add_face)
+        safety = "" if face.get("infrared") else " Ordinary camera: less safe than infrared."
         rows.append(Row("Unlock with your face" if not faces else f"Add someone ({len(faces)} of {most})",
                         f"Camera: {face.get('camera')}. Up to {most} people, e.g. family: anyone added can unlock "
-                        "this PC. Signing in after a restart and admin approvals still need your password.", add))
+                        "this PC." + safety, add))
+        # What a face can approve: the lock screen only, or admin changes too
+        self.face_scope = segmented([("lock", "Lock screen only"), ("all", "Everything")],
+                                    face.get("scope", "lock"), self.set_face_scope)
+        rows.append(Row("Use face unlock for", "Lock screen only: installing apps, changing system settings "
+                        "and other admin approvals still need your password or fingerprint. Everything: your "
+                        "face approves those too. Signing in after a restart always needs your password.",
+                        self.face_scope))
         if face.get("enabled") and faces:
             off = QPushButton("Turn off and forget all faces")
             off.setObjectName("pill")
             off.clicked.connect(self.terminal("Face unlock", "gosaab-face remove"))
             rows.append(Row("Face unlock is on", "", off))
         p.section("Face unlock", rows)
+
+    def set_face_camera(self, mode):
+        if mode == "any" and QMessageBox.question(
+                self, "Allow an ordinary camera?",
+                "An ordinary camera can be fooled by a photo or video of your face. Use it anyway?") != QMessageBox.Yes:
+            self.face_cam.group.buttons()[0].setChecked(True)
+            return
+        self.backend.run(["gosaab-face", "camera", mode], wait=False)
+
+    def set_face_scope(self, scope):
+        if scope == "all" and QMessageBox.question(
+                self, "Use your face for everything?",
+                "Your face will also approve installing apps and changing system settings. Anyone added in "
+                "Face unlock could do that too. Continue?") != QMessageBox.Yes:
+            self.face_scope.group.buttons()[0].setChecked(True)
+            return
+        self.backend.run(["gosaab-face", "scope", scope], wait=False)
 
     def fingerprint_section(self, p, fp):
         if not fp.get("reader"):

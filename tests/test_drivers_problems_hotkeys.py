@@ -605,6 +605,37 @@ class FaceUnlock(unittest.TestCase):
         self.assertEqual(self.face.pam_with_face(on, True).count("pam_howdy"), 1)
         self.assertEqual(self.face.pam_with_face(on, False), base)
 
+    def test_camera_choice_and_scope(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d, "v4l")
+            for n, name in (("video0", "Integrated Camera: Integrated C"), ("video1", "Integrated Camera: Integrated C")):
+                Path(root, n).mkdir(parents=True)
+                Path(root, n, "name").write_text(name + "\n")
+                Path(root, n, "index").write_text(("0" if n == "video0" else "1") + "\n")
+            self.assertEqual(self.face.ir_camera(root), (None, None))
+            self.assertEqual(self.face.any_camera(root), ("/dev/video0", "Integrated Camera: Integrated C", False))
+            Path(root, "video2").mkdir()
+            Path(root, "video2", "name").write_text("Integrated IR Camera\n")
+            self.assertEqual(self.face.any_camera(root)[2], True)  # infrared wins when there is one
+            conf, polkit = Path(d, "face.conf"), Path(d, "polkit-1")
+            polkit.write_text("#%PAM-1.0\nauth include system-auth\n")
+            old = (self.face.CONF, self.face.ADMIN_PAM)
+            self.face.CONF, self.face.ADMIN_PAM = conf, [polkit, Path(d, "missing")]
+            try:
+                self.face.write_setting("enabled", "on")
+                self.face.apply_scope()
+                self.assertNotIn("pam_howdy", polkit.read_text())  # default: lock screen only
+                self.face.write_setting("scope", "all")
+                self.face.apply_scope()
+                self.assertIn("pam_howdy", polkit.read_text())     # "everything": admin prompts too
+                self.face.write_setting("enabled", "off")
+                self.face.apply_scope()
+                self.assertNotIn("pam_howdy", polkit.read_text())  # face unlock off: never
+                self.assertEqual(self.face.setting("scope", "lock"), "all")
+            finally:
+                self.face.CONF, self.face.ADMIN_PAM = old
+
     def test_several_faces(self):
         out = ("Known face models for jas:\n\n  ID  Date                 Label\n"
                "  0   2026-11-27 05:10:01  Jas\n  1   2026-11-27 05:11:30  Mum\n")

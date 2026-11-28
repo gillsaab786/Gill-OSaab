@@ -734,7 +734,7 @@ class FaceUnlockPage(unittest.TestCase):
         b = FakeBackend()
         names = lambda: [x.text() for x in gs.Settings(b).findChildren(gs.QPushButton)]
         self.assertNotIn("Set up…", names())
-        b.face = {"available": True, "camera": "Integrated IR Camera", "enabled": False}
+        b.face = {"available": True, "camera": "Integrated IR Camera", "infrared": True, "enabled": False}
         self.assertIn("Set up…", names())
         b.face.update(enabled=True, faces=[{"id": 0, "name": "Jas"}, {"id": 1, "name": "Mum"}], max=5)
         self.assertIn("Turn off and forget all faces", names())
@@ -743,6 +743,20 @@ class FaceUnlockPage(unittest.TestCase):
         b.face["faces"] = [{"id": i, "name": f"P{i}"} for i in range(5)]
         add = [x for x in gs.Settings(b).findChildren(gs.QPushButton) if x.text() == "Add a face…"][0]
         self.assertFalse(add.isEnabled(), "5 faces is the most")
+        # infrared camera: the face scope choice; no ordinary-camera switch needed
+        w = gs.Settings(b)
+        self.assertEqual([x.text() for x in w.face_scope.group.buttons()], ["Lock screen only", "Everything"])
+        self.assertTrue(w.face_scope.group.buttons()[0].isChecked())
+        self.assertFalse(hasattr(w, "face_cam"))
+        # no infrared camera, only a webcam: offer it (off by default), nothing else until allowed
+        b.face = {"available": True, "camera": None, "infrared": False, "ordinary_camera": "Integrated Camera",
+                  "camera_mode": "ir", "faces": [], "max": 5}
+        w = gs.Settings(b)
+        self.assertEqual([x.text() for x in w.face_cam.group.buttons()], ["Infrared only", "Allow ordinary camera"])
+        self.assertTrue(w.face_cam.group.buttons()[0].isChecked())
+        self.assertNotIn("Set up…", [x.text() for x in w.findChildren(gs.QPushButton)])
+        b.face.update(camera="Integrated Camera", camera_mode="any")
+        self.assertIn("Set up…", [x.text() for x in gs.Settings(b).findChildren(gs.QPushButton)])
 
 
 @unittest.skipUnless(HAVE_QT, "PySide6 not installed")

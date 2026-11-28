@@ -39,6 +39,7 @@ check "Game Mode keeps Steam running across its own restarts" "[ -x /usr/libexec
 check "Hide keyboard button in the shell" "[ -f /etc/xdg/quickshell/gill-osaab/KeyboardHide.qml ]"
 check "GTK apps get Mac-style window buttons (green, yellow, red on the right)" "[ -f /usr/share/gill-osaab/gtk/gtk4.css ] && [ -f /usr/share/gill-osaab/gtk/gtk3.css ] && grep -q gtk-decoration-layout /usr/libexec/gill-osaab/gosaab-session-start"
 check "Google sign-in helper can type into Android" "[ -x /usr/libexec/gill-osaab/gosaab-android-type ] && grep -q org.gillosaab.android-type /usr/share/polkit-1/actions/org.gillosaab.config.policy && grep -q 'Type' /usr/bin/gosaab-android-register"
+check "face unlock: ordinary-camera opt-in and lock-screen/everything choice" "gosaab-face status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d[\"camera_mode\"] == \"ir\" and d[\"scope\"] == \"lock\"'"
 check "Android installs on first sign-in, can be removed in Settings" "[ -x /usr/libexec/gill-osaab/gosaab-first-setup ] && grep -q org.gillosaab.android /usr/share/polkit-1/actions/org.gillosaab.session.policy"
 check "controller works on the desktop (evdev + uinput helper)" "python3 -c 'import evdev' && [ -x /usr/libexec/gill-osaab/gosaab-gamepad ]"
 check "boot screen: progress ring theme" "plymouth-set-default-theme 2>/dev/null | grep -q gill-osaab"
