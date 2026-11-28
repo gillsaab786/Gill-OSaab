@@ -8,7 +8,11 @@ GIB=$((1024 * 1024 * 1024))
 loop=$(losetup -fP --show "$img")
 trap 'umount "$mnt" 2>/dev/null || true; losetup -d "$loop" 2>/dev/null || true' EXIT
 udevadm settle || true
-root=$(lsblk -lnpo NAME,FSTYPE "$loop" | awk '$2 == "btrfs" {print $1}' | head -1)
+btrfs_part() {  # ask blkid directly; lsblk's FSTYPE can lag behind udev on a fresh loop device
+    for d in "$1"p*; do [ "$(blkid -o value -s TYPE "$d" 2>/dev/null)" = btrfs ] && { echo "$d"; return; }; done
+}
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -b "${loop}p1" ] && break; sleep 1; done
+root=$(btrfs_part "$loop")
 pn() { cat "/sys/class/block/$(basename "$1")/partition" 2>/dev/null; }
 num=$(pn "$root")
 last=$(for d in $(lsblk -lnpo NAME "$loop"); do pn "$d"; done | sort -n | tail -1)
@@ -33,7 +37,8 @@ sfdisk --verify "$img"
 # check it still mounts and the system is all there
 loop=$(losetup -fP --show "$img")
 udevadm settle || true
-root=$(lsblk -lnpo NAME,FSTYPE "$loop" | awk '$2 == "btrfs" {print $1}' | head -1)
+root="${loop}p$num"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -b "$root" ] && break; sleep 1; done
 btrfs check --readonly "$root"
 mount -o ro "$root" "$mnt"
 find "$mnt" -maxdepth 3 -name ostree -print -quit | grep -q . || { echo "no ostree in the shrunk image"; exit 1; }
