@@ -61,7 +61,7 @@ executable('gosaab-wm',
 test_anim = executable('test-anim', 'tests/test_anim.c', dependencies: [math])
 test('animation curves', test_anim)
 
-test_frame = executable('test-frame', 'tests/test_frame.c')
+test_frame = executable('test-frame', 'tests/test_frame.c', dependencies: [math])
 test('window frame hit-testing', test_frame)
 test_overview = executable('test-overview', 'tests/test_overview.c', dependencies: [math])
 test('mission control layout', test_overview)
