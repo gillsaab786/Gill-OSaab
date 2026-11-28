@@ -65,6 +65,8 @@ if [ -f /usr/bin/hhd-ui ] && python3 -c 'import sys; f=open("/usr/bin/hhd-ui","r
     && printf '#!/bin/sh\n# Gill(OS): unpacked AppImage, no Electron sandbox (see gosaab-core-setup.sh)\nexec /usr/lib/hhd-ui/app/AppRun --no-sandbox "$@"\n' > /usr/bin/hhd-ui \
     && chmod 755 /usr/bin/hhd-ui || log "warning: couldn't unpack hhd-ui"
 fi
+# Nothing from the build in /var/log/tuned (it kept the build's labels; tmpfiles makes it fresh)
+rm -rf /var/log/tuned
 # No serial console on these PCs: its login prompt fails and restarts every 10 s, filling the log
 systemctl mask serial-getty@ttyS0.service || true
 

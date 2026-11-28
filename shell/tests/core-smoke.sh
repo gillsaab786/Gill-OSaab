@@ -31,6 +31,7 @@ check "Game Mode falls back to the desktop after 3 failed starts" "grep -q 'game
 check "USB stick starts in the desktop (where the installer is)" "grep -q 'gosaab-install --live' /usr/libexec/gill-osaab/gosaab-boot-mode"
 check "hhd-ui unpacked, runs without FUSE or Electron sandbox" "[ -x /usr/lib/hhd-ui/app/AppRun ] && grep -q -- --no-sandbox /usr/bin/hhd-ui"
 check "keyboard light control (Off/Low/Medium/High)" "/usr/libexec/gill-osaab/gosaab-kbd-light status | python3 -c 'import json,sys; assert \"available\" in json.load(sys.stdin)'"
+check "tuned-ppd can write its log (tmpfiles fixes /var/log/tuned)" "grep -q '^Z /var/log/tuned' /usr/lib/tmpfiles.d/gill-osaab-tuned.conf"
 check "Android installs on first sign-in, can be removed in Settings" "[ -x /usr/libexec/gill-osaab/gosaab-first-setup ] && grep -q org.gillosaab.android /usr/share/polkit-1/actions/org.gillosaab.session.policy"
 check "controller works on the desktop (evdev + uinput helper)" "python3 -c 'import evdev' && [ -x /usr/libexec/gill-osaab/gosaab-gamepad ]"
 check "boot screen: progress ring theme" "plymouth-set-default-theme 2>/dev/null | grep -q gill-osaab"
