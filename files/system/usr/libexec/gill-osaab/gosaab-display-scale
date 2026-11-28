@@ -19,11 +19,20 @@ CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "gill-
 CHOICES = ["auto", "1", "1.25", "1.5", "1.75", "2", "2.5"]
 
 
-def auto_scale(w_px, h_px, w_mm, h_mm):
-    """Same rule as gs_auto_scale(): 110 ppi = 100%, 25% steps, keep >= 720 points of height."""
-    if min(w_px, h_px, w_mm, h_mm) <= 0:
+def auto_scale(w_px, h_px, w_mm, h_mm, internal=False):
+    """Same rule as gs_auto_scale(): 110 ppi = 100%, 25% steps, keep >= 720 points of height; a built-in
+    panel with a missing or impossible size (the GPD Win Max 2 says 890 x 500 mm) counts as a typical
+    panel for its resolution."""
+    if w_px <= 0 or h_px <= 0:
         return 1.0
-    ppi = w_px / (w_mm / 25.4)
+    diag = math.hypot(w_mm, h_mm) / 25.4 if w_mm > 0 and h_mm > 0 else 0
+    if internal and (diag < 5 or diag > 18):
+        guess = 12.0 if w_px >= 2560 else 13.3 if w_px >= 1920 else 14.0
+        ppi = math.hypot(w_px, h_px) / guess
+    elif diag > 0:
+        ppi = w_px / (w_mm / 25.4)
+    else:
+        return 1.0
     want = math.floor(ppi / 110.0 * 4 + 0.5) / 4
     most = math.floor(h_px / 720.0 * 4) / 4
     return max(1.0, min(want, most, 3.0))
@@ -53,7 +62,9 @@ def scale_for(output, choice):
         return float(choice)
     mode = next((m for m in output.get("modes", []) if m.get("current")), {})
     size = output.get("physical_size") or {}
-    return auto_scale(mode.get("width", 0), mode.get("height", 0), size.get("width", 0), size.get("height", 0))
+    internal = output.get("name", "").startswith(("eDP", "LVDS", "DSI"))
+    return auto_scale(mode.get("width", 0), mode.get("height", 0), size.get("width", 0), size.get("height", 0),
+                      internal)
 
 
 def apply(choice=None):

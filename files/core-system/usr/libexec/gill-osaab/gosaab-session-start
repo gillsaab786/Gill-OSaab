@@ -40,6 +40,21 @@ feature shared_game_library && (pgrep -x steam >/dev/null || /usr/libexec/gill-o
 # Netflix & co in Brave: protected streaming (Widevine) on, once
 /usr/libexec/gill-osaab/gosaab-widevine ensure 2>/dev/null
 # where this PC is, from Wi-Fi (BeaconDB) or the weather city: live wallpapers follow the real sun
+# GTK / libadwaita apps draw their own title bars (they can't use Gill(OS)'s): give their window
+# buttons the same Mac look and order - green, yellow, red on the right, close at the edge
+for v in 3 4; do
+  d="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-$v.0"
+  mkdir -p "$d"
+  if [ ! -e "$d/gtk.css" ] || grep -q "Gill(OS): Mac-style window buttons" "$d/gtk.css"; then
+    cp -f "/usr/share/gill-osaab/gtk/gtk$v.css" "$d/gtk.css" 2>/dev/null
+  fi
+  if [ ! -e "$d/settings.ini" ]; then
+    printf '[Settings]\ngtk-decoration-layout=:maximize,minimize,close\n' > "$d/settings.ini"
+  elif ! grep -q '^gtk-decoration-layout' "$d/settings.ini"; then
+    echo 'gtk-decoration-layout=:maximize,minimize,close' >> "$d/settings.ini"
+  fi
+done
+gsettings set org.gnome.desktop.wm.preferences button-layout ':maximize,minimize,close' 2>/dev/null
 /usr/libexec/gill-osaab/gosaab-kbd-light restore >/dev/null 2>&1 & # keyboard light as you left it
 # Game Mode kept failing to start and the PC fell back to the desktop: say so once
 fb="$HOME/.cache/gill-osaab/gamemode-fallback"

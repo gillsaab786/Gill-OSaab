@@ -1,0 +1,13 @@
+/* Gill(OS): Mac-style window buttons for GTK 3 apps that draw their own title bar (see gtk4.css).
+ * Installed by gosaab-session-start into ~/.config/gtk-3.0/gtk.css while this marker line is there. */
+headerbar button.titlebutton.close, headerbar button.titlebutton.minimize, headerbar button.titlebutton.maximize,
+.titlebar button.titlebutton.close, .titlebar button.titlebutton.minimize, .titlebar button.titlebutton.maximize {
+  min-width: 14px; min-height: 14px; padding: 0; margin: 0 4px; border-radius: 50%; border: none;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); background-image: none; color: transparent;
+  -gtk-icon-shadow: none;
+}
+headerbar:hover button.titlebutton, .titlebar:hover button.titlebutton { color: rgba(0, 0, 0, 0.6); }
+headerbar button.titlebutton.close, .titlebar button.titlebutton.close { background-color: #ff5f57; }
+headerbar button.titlebutton.minimize, .titlebar button.titlebutton.minimize { background-color: #febc2e; }
+headerbar button.titlebutton.maximize, .titlebar button.titlebutton.maximize { background-color: #28c840; }
+headerbar:backdrop button.titlebutton, .titlebar:backdrop button.titlebutton { background-color: alpha(currentColor, 0.18); }

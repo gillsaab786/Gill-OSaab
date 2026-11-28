@@ -33,14 +33,18 @@ static void chrome_tests(const struct gs_chrome *c) {
 }
 
 static void test_auto_scale(void) {
-	EXPECT(gs_auto_scale(2560, 1600, 217, 136) == 2.0f);  /* GPD Win Max 2, 10.1" */
-	EXPECT(gs_auto_scale(1280, 800, 152, 95) == 1.0f);    /* Steam Deck LCD, 7" */
-	EXPECT(gs_auto_scale(1920, 1080, 155, 87) == 1.5f);   /* ROG Ally, 7" 1080p */
-	EXPECT(gs_auto_scale(1920, 1080, 294, 165) == 1.5f);  /* 13.3" 1080p laptop (Windows: 150%) */
-	EXPECT(gs_auto_scale(1920, 1080, 344, 194) == 1.25f); /* 15.6" 1080p laptop (Windows: 125%) */
-	EXPECT(gs_auto_scale(1920, 1080, 531, 299) == 1.0f);  /* 24" 1080p monitor */
-	EXPECT(gs_auto_scale(3840, 2160, 597, 336) == 1.5f);  /* 27" 4K monitor */
-	EXPECT(gs_auto_scale(1920, 1080, 0, 0) == 1.0f);      /* unknown size / headless */
+	EXPECT(gs_auto_scale(2560, 1600, 217, 136, false) == 2.0f);  /* GPD Win Max 2, 10.1" */
+	EXPECT(gs_auto_scale(1280, 800, 152, 95, false) == 1.0f);    /* Steam Deck LCD, 7" */
+	EXPECT(gs_auto_scale(1920, 1080, 155, 87, false) == 1.5f);   /* ROG Ally, 7" 1080p */
+	EXPECT(gs_auto_scale(1920, 1080, 294, 165, false) == 1.5f);  /* 13.3" 1080p laptop (Windows: 150%) */
+	EXPECT(gs_auto_scale(1920, 1080, 344, 194, false) == 1.25f); /* 15.6" 1080p laptop (Windows: 125%) */
+	EXPECT(gs_auto_scale(1920, 1080, 531, 299, false) == 1.0f);  /* 24" 1080p monitor */
+	EXPECT(gs_auto_scale(3840, 2160, 597, 336, false) == 1.5f);  /* 27" 4K monitor */
+	EXPECT(gs_auto_scale(1920, 1080, 0, 0, false) == 1.0f);      /* unknown size / headless */
+	EXPECT(gs_auto_scale(2560, 1600, 890, 500, true) == 2.0f);   /* the real GPD Win Max 2: its EDID says 40" */
+	EXPECT(gs_auto_scale(2560, 1600, 217, 136, true) == 2.0f);   /* same panel with a sane EDID */
+	EXPECT(gs_auto_scale(1920, 1200, 0, 0, true) == 1.5f);       /* built-in panel, no size */
+	EXPECT(gs_auto_scale(1280, 800, 0, 0, true) == 1.0f);        /* Deck-like panel, no size */
 }
 
 int main(void) {

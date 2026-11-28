@@ -324,6 +324,8 @@ struct gs_toplevel {
 	bool mapped, placed, maximized, minimized, fullscreen, ssd, activated, tiled;
 	int tile_zone;              /* enum gs_zone while tiled */
 	bool clip_on;               /* content clipped to its geometry (server-side title bar) */
+	struct wlr_box geo;         /* geometry, corrected (see content_geo) */
+	bool geo_warned;
 	struct wlr_box clip_box;
 	bool reveal;                /* full screen: title bar shown because the pointer is at the top */
 	struct wlr_box saved; /* frame box before zoom/fullscreen */
@@ -508,8 +510,28 @@ static struct gs_toplevel *focused_toplevel(struct gs_server *server) {
 
 /* ------------------------------------------------------------------ frame geometry */
 
+/* The window's geometry (the part the frame wraps). Chromium/Brave under a server-side title bar kept
+ * reporting the 16 px offset of its own client-side shadow after dropping it, so the page sat 16 px to
+ * the left of the frame (seen on a GPD, reproduced in CI): an offset that pushes the geometry past the
+ * surface's right/bottom edge is clamped back inside it. */
 static struct wlr_box *content_geo(struct gs_toplevel *t) {
-	return &t->xdg_toplevel->base->geometry;
+	const struct wlr_box *g = &t->xdg_toplevel->base->geometry;
+	const struct wlr_surface *s = t->xdg_toplevel->base->surface;
+	t->geo = *g;
+	int sw = s ? s->current.width : 0, sh = s ? s->current.height : 0;
+	if (sw > 0 && t->geo.x > 0 && t->geo.x + t->geo.width > sw) {
+		t->geo.x = sw > t->geo.width ? sw - t->geo.width : 0;
+	}
+	if (sh > 0 && t->geo.y > 0 && t->geo.y + t->geo.height > sh) {
+		t->geo.y = sh > t->geo.height ? sh - t->geo.height : 0;
+	}
+	if ((g->x != t->geo.x || g->y != t->geo.y) && !t->geo_warned) {
+		t->geo_warned = true;
+		wlr_log(WLR_INFO, "%s: geometry %d,%d %dx%d outside its %dx%d surface; using %d,%d",
+			t->xdg_toplevel->app_id ? t->xdg_toplevel->app_id : "?", g->x, g->y, g->width, g->height, sw, sh,
+			t->geo.x, t->geo.y);
+	}
+	return &t->geo;
 }
 
 static int title_h(struct gs_toplevel *t) {
@@ -1698,6 +1720,12 @@ static struct gs_output *internal_output_with_glasses(struct gs_server *server) 
 
 static void toplevel_map(struct wl_listener *listener, void *data) {
 	struct gs_toplevel *t = wl_container_of(listener, t, map);
+	{
+		const struct wlr_box *g = &t->xdg_toplevel->base->geometry;
+		const struct wlr_surface *srf = t->xdg_toplevel->base->surface;
+		wlr_log(WLR_INFO, "map %s: geometry %d,%d %dx%d, surface %dx%d", t->xdg_toplevel->app_id ? t->xdg_toplevel->app_id : "?",
+			g->x, g->y, g->width, g->height, srf->current.width, srf->current.height);
+	}
 	overview_set(t->server, false, NULL);
 	t->mapped = true;
 	wlr_scene_node_set_enabled(&t->tree->node, true);
@@ -3402,7 +3430,23 @@ static void press_at(struct gs_server *server, double lx, double ly) {
 	tooltip_hide(server);
 	struct gs_hit hit = hit_test(server, lx, ly);
 	if (server->overview) { /* pick a window, or click the desktop to go back */
-		overview_set(server, false, (hit.toplevel && !hit.toplevel->minimized) ? hit.toplevel : NULL);
+		/* by where the window sits in Mission Control, not by what's drawn on top: on a GPD a shell or
+		 * keyboard layer over the windows made every pick go back to the app you were in */
+		struct gs_toplevel *pick = NULL, *o;
+		wl_list_for_each(o, &server->toplevels, link) { /* front-most first */
+			if (!o->in_overview || o->minimized) {
+				continue;
+			}
+			double hw = frame_w(o) * o->ov.scale / 2, hh = frame_h(o) * o->ov.scale / 2;
+			if (lx >= o->ov.cx - hw && lx <= o->ov.cx + hw && ly >= o->ov.cy - hh && ly <= o->ov.cy + hh) {
+				pick = o;
+				break;
+			}
+		}
+		if (pick == NULL && hit.toplevel && !hit.toplevel->minimized) {
+			pick = hit.toplevel;
+		}
+		overview_set(server, false, pick);
 		return;
 	}
 	struct gs_toplevel *t = hit.toplevel;
@@ -4093,7 +4137,9 @@ static void server_new_output(struct wl_listener *listener, void *data) {
 		const char *want = getenv("GOSAAB_SCALE");
 		float sc = want && atof(want) >= 1.0 ? (float)atof(want) : 0;
 		if (sc <= 0) {
-			sc = gs_auto_scale(pw, ph, wlr_output->phys_width, wlr_output->phys_height);
+			const char *n = wlr_output->name ? wlr_output->name : "";
+			bool internal = strncmp(n, "eDP", 3) == 0 || strncmp(n, "LVDS", 4) == 0 || strncmp(n, "DSI", 3) == 0;
+			sc = gs_auto_scale(pw, ph, wlr_output->phys_width, wlr_output->phys_height, internal);
 		}
 		if (sc > 1.0f) {
 			wlr_output_state_set_scale(&state, sc);
@@ -4200,7 +4246,7 @@ static int test_click_tick(void *data) {
 			} else if (sscanf(line, "move %lf %lf", &x, &y) == 2) { /* the mouse moves there (hover) */
 				wlr_cursor_warp(server->cursor, NULL, x, y);
 				reveal_update(server);
-				process_cursor_motion(server, 0);
+				process_cursor_motion(server, (uint32_t)now_ms()); /* real timestamps: Qt drops time-0 moves */
 			} else if (strncmp(line, "touchreset", 10) == 0) { /* the touch buttons' time ran out */
 				chrome_set(server, false);
 			} else if (sscanf(line, "swipe %lf %lf %lf %lf", &x, &y, &x2, &y2) == 4) { /* one finger swipe */

@@ -290,6 +290,13 @@ for name, ok in [("Mission Control spreads the windows out", a > 0.05), ("clicki
     print(("PASS: " if ok else "FAIL: ") + name)
 sys.exit(0 if a > 0.05 and b < 0.01 else 1)
 EOF7
+  # Mission Control: clicking another window's thumbnail brings *that* window to the front (on a GPD
+  # every pick went back to the app you were in)
+  F=($(lights 30-three-windows))
+  echo overview >>"$CLICKS"; sleep 1.2; shot 32b-mission-control-again
+  click 330 540; sleep 1.2; shot 32c-picked-window-1
+  G=($(lights 32c-picked-window-1)); echo "front window before: ${F[*]:-none}, after picking: ${G[*]:-none}"
+  check "Mission Control: picking another window brings it to the front" "[ \${#G[@]} -eq 6 ] && [ \"\${G[*]}\" != \"\${F[*]}\" ]"
   # Spaces: slide to space 2 (empty), open a window there, slide back, send a window to space 3
   echo "ws 2" >>"$CLICKS"; sleep 1.2; shot 33-space-2
   foot -W 70x16 -T "On space 2" -e sh -c 'sleep 300' & sleep 1.5; shot 34-space-2-window
@@ -411,6 +418,7 @@ if command -v qs >/dev/null; then
   foot -W 90x26 -T "Terminal" -e sh -c 'sleep 300' &
   sleep 2; shot 21-shell-window
   # Dock magnification: the pointer over the terminal's icon makes it and its neighbours grow
+  echo "move 880 1060" >>"$CLICKS"; sleep 0.3; echo "move 900 1050" >>"$CLICKS"; sleep 0.3
   echo "move 923 1040" >>"$CLICKS"; sleep 0.8; shot 21b-dock-magnified
   echo "move 960 500" >>"$CLICKS"; sleep 0.8
   python3 - "$OUT" <<'EOFM' || fail=1
@@ -625,6 +633,7 @@ EOF8
     chromium-browser --ozone-platform=wayland --no-sandbox --no-first-run --disable-gpu --user-data-dir=/tmp/chr \
       --window-size=1000,650 'data:text/html,<body style="margin:0;background:%23ff00ff"></body>' >"$OUT/chromium.log" 2>&1 &
     sleep 10; shot 45-chromium
+    grep -iE "map (chrom|org.chromium)|geometry .* outside" "$OUT/gosaab-wm.log" | head -5
     C=($(lights 45-chromium 400)); echo "chromium lights: ${C[*]:-none}"
     python3 - "$OUT/45-chromium.png" ${C[@]:-0 0 0 0 0 0} <<'EOFC' || fail=1
 import sys

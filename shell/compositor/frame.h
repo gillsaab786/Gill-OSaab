@@ -146,16 +146,27 @@ static inline int gs_drag_zone(int ax, int ay, int aw, int ah, double x, double 
 /* Screen scale chosen by itself, like Windows' "recommended" scale: from pixel density (110 ppi = 100%),
  * in 25% steps, but never so big that less than 720 points of height are left (a 7" 1280x800 Deck stays
  * at 100%; a 10" 2560x1600 GPD gets 200%; a 13" 1080p laptop 150%; a 27" 4K screen 150%).
- * Unknown physical size (projectors, headless) -> 100%. */
-static inline float gs_auto_scale(int w_px, int h_px, int w_mm, int h_mm) {
-	if (w_px <= 0 || h_px <= 0 || w_mm <= 0 || h_mm <= 0) return 1.0f;
-	double ppi = w_px / (w_mm / 25.4);
+ * A built-in panel (eDP/LVDS/DSI) whose reported size is missing or impossible - the GPD Win Max 2
+ * claims 890 x 500 mm, a 40" panel - is taken as a typical laptop/handheld panel for its resolution.
+ * Unknown size on an external screen (projectors, headless) -> 100%. */
+static inline float gs_auto_scale(int w_px, int h_px, int w_mm, int h_mm, bool internal) {
+	if (w_px <= 0 || h_px <= 0) return 1.0f;
+	double diag_in = (w_mm > 0 && h_mm > 0) ? sqrt((double)w_mm * w_mm + (double)h_mm * h_mm) / 25.4 : 0;
+	double ppi;
+	if (internal && (diag_in < 5 || diag_in > 18)) {
+		double guess = w_px >= 2560 ? 12.0 : w_px >= 1920 ? 13.3 : 14.0;
+		ppi = sqrt((double)w_px * w_px + (double)h_px * h_px) / guess;
+	} else if (diag_in > 0) {
+		ppi = w_px / (w_mm / 25.4);
+	} else {
+		return 1.0f;
+	}
 	double want = floor(ppi / 110.0 * 4.0 + 0.5) / 4.0;   /* nearest 25% */
 	double most = floor(h_px / 720.0 * 4.0) / 4.0;         /* keep >= 720 points tall */
-	double s = want < most ? want : most;
-	if (s < 1.0) s = 1.0;
-	if (s > 3.0) s = 3.0;
-	return (float)s;
+	double sc = want < most ? want : most;
+	if (sc < 1.0) sc = 1.0;
+	if (sc > 3.0) sc = 3.0;
+	return (float)sc;
 }
 
 #endif

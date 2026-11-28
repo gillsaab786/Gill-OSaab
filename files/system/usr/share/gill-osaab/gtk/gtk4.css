@@ -1,0 +1,20 @@
+/* Gill(OS): Mac-style window buttons for GTK / libadwaita apps that draw their own title bar
+ * (Files, Settings dialogs, wdisplays…): green, yellow, red on the right, close at the edge, symbols
+ * on hover - like the title bars Gill(OS) draws for every other app. Installed by gosaab-session-start
+ * into ~/.config/gtk-4.0/gtk.css while this marker line is there; edit it and it is left alone. */
+windowcontrols { border-spacing: 8px; }
+windowcontrols > button.close, windowcontrols > button.minimize, windowcontrols > button.maximize {
+  min-width: 14px; min-height: 14px; padding: 0; margin: 0 1px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); background-image: none;
+}
+windowcontrols > button > image { -gtk-icon-size: 10px; opacity: 0; color: rgba(0, 0, 0, 0.6);
+  padding: 0; margin: 0; background: none; box-shadow: none; }
+windowcontrols:hover > button > image { opacity: 1; }
+windowcontrols > button.close { background-color: #ff5f57; }
+windowcontrols > button.minimize { background-color: #febc2e; }
+windowcontrols > button.maximize { background-color: #28c840; }
+windowcontrols > button.close:active { background-color: #bf4942; }
+windowcontrols > button.minimize:active { background-color: #bf8e22; }
+windowcontrols > button.maximize:active { background-color: #1d9730; }
+window:backdrop windowcontrols > button.close, window:backdrop windowcontrols > button.minimize,
+window:backdrop windowcontrols > button.maximize { background-color: alpha(currentColor, 0.18); }
