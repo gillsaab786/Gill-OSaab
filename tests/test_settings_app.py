@@ -208,6 +208,12 @@ class FakeBackend:
     def kbd_light(self):
         return getattr(self, "kl", {"available": False})
 
+    def display_scale(self):
+        return getattr(self, "scale", "auto")
+
+    def set_display_scale(self, value):
+        self.scale = value
+
     def set_kbd_light(self, level):
         self.kl = {"available": True, "level": level}
 
@@ -486,6 +492,24 @@ class NewPages(unittest.TestCase):
         self.assertTrue(titles[-2].startswith("Problems (1)"))  # second last, above About
         w.copy_report(self.gs.QPushButton())
         self.assertIn("foot crashed", self.app.clipboard().text() or "foot crashed")
+
+    def test_on_screen_keyboard_options(self):
+        b = FakeBackend()
+        w = self.gs.Settings(b)
+        buttons = w.osk_mode.group.buttons()
+        self.assertEqual([x.text() for x in buttons], ["Automatic", "Always", "Off"])
+        self.assertTrue(buttons[0].isChecked())
+        buttons[2].click()
+        self.assertEqual(b.input_value("osk", "auto"), "off")
+
+    def test_display_scale_picker(self):
+        b = FakeBackend()
+        w = self.gs.Settings(b)
+        buttons = w.scale_picker.group.buttons()
+        self.assertEqual([x.text() for x in buttons], ["Auto", "100%", "125%", "150%", "175%", "200%", "250%"])
+        self.assertTrue(buttons[0].isChecked())
+        buttons[5].click()
+        self.assertEqual(b.scale, "2")
 
     def test_keyboard_light_row_only_when_controllable(self):
         b = FakeBackend()

@@ -119,6 +119,17 @@ class Problems(unittest.TestCase):
             self.assertNotIn(secret, out)
         self.assertIn("~/x", out)
 
+    def test_gpd_harmless_messages_are_noise(self):
+        for msg in ["Failed to open '/boot/loader/entries': Too many levels of symbolic links",
+                    'Failed to create directory or subvolume "/usr/local/sbin": Read-only file system',
+                    "fchmod() of / failed: Read-only file system", "virt/tdx: TDX not supported by the host platform",
+                    "Bluetooth: hci0: No support for _PRR ACPI method",
+                    "Bluetooth: hci0: Failed to read MSFT supported features (-56)",
+                    "pci 0000:02:00.0: calc_l12_pwron: Invalid T_PwrOn scale: 3"]:
+            self.assertTrue(diag.is_noise(msg), msg)
+        self.assertFalse(diag.is_noise("Failed to write /etc/foo: Read-only file system"))
+        self.assertFalse(diag.is_noise("Bluetooth: hci0: Failed to load Intel firmware file intel/ibt-0041-0041.sfi (-2)"))
+
     def test_install_summary_in_problems_and_report(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertIsNone(diag.install_summary(d))

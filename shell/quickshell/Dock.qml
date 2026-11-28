@@ -51,6 +51,18 @@ PanelWindow {
         id: hitArea
         x: shelf.x; width: shelf.width
         y: shelf.y - (Theme.dockMagnified - Theme.dockIcon); height: shelf.height + (Theme.dockMagnified - Theme.dockIcon)
+        z: 10
+        // The pointer along the Dock drives the magnification. A HoverHandler sees the pointer even over
+        // the icons' own mouse areas (a plain MouseArea under them only got moves now and then, so the
+        // zoom worked "sometimes")
+        HoverHandler {
+            id: hover
+            onPointChanged: if (hovered) {
+                const x = hitArea.mapToItem(items, point.position.x, point.position.y).x
+                dock.mouseX = x / Math.max(1, items.width) * dock.restWidth
+            }
+            onHoveredChanged: if (!hovered) dock.mouseX = -1000
+        }
     }
 
     Rectangle {
@@ -64,18 +76,6 @@ PanelWindow {
         transform: Translate { y: (1 - ShellState.intro) * (Theme.dockIcon + 40) } // rises in on arrival
         Behavior on width { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
 
-        MouseArea {
-            id: hover
-            anchors.fill: parent
-            anchors.topMargin: -(Theme.dockMagnified - Theme.dockIcon)
-            hoverEnabled: true
-            acceptedButtons: Qt.NoButton
-            onPositionChanged: m => {
-                const x = mapToItem(items, m.x, m.y).x
-                dock.mouseX = x / Math.max(1, items.width) * dock.restWidth
-            }
-            onExited: dock.mouseX = -1000
-        }
 
         Row {
             id: items
@@ -99,6 +99,12 @@ PanelWindow {
                     windows: dock.windowsFor(modelData, "")
                     pointerX: dock.mouseX
                 }
+            }
+            Rectangle { // macOS-style divider before apps you opened that aren't kept in the Dock
+                visible: dock.running.length > 0
+                width: 1; height: Theme.dockIcon - 14
+                anchors.bottom: parent.bottom; anchors.bottomMargin: 7
+                color: Theme.dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.18)
             }
             Repeater { // recently opened apps that aren't kept in the Dock
                 model: dock.running

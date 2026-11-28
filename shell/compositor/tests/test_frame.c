@@ -32,7 +32,19 @@ static void chrome_tests(const struct gs_chrome *c) {
 	EXPECT(gs_buttons_left(c, w) < gs_button_cx(c, w, 2) - c->d / 2 + 1);
 }
 
+static void test_auto_scale(void) {
+	EXPECT(gs_auto_scale(2560, 1600, 217, 136) == 2.0f);  /* GPD Win Max 2, 10.1" */
+	EXPECT(gs_auto_scale(1280, 800, 152, 95) == 1.0f);    /* Steam Deck LCD, 7" */
+	EXPECT(gs_auto_scale(1920, 1080, 155, 87) == 1.5f);   /* ROG Ally, 7" 1080p */
+	EXPECT(gs_auto_scale(1920, 1080, 294, 165) == 1.5f);  /* 13.3" 1080p laptop (Windows: 150%) */
+	EXPECT(gs_auto_scale(1920, 1080, 344, 194) == 1.25f); /* 15.6" 1080p laptop (Windows: 125%) */
+	EXPECT(gs_auto_scale(1920, 1080, 531, 299) == 1.0f);  /* 24" 1080p monitor */
+	EXPECT(gs_auto_scale(3840, 2160, 597, 336) == 1.5f);  /* 27" 4K monitor */
+	EXPECT(gs_auto_scale(1920, 1080, 0, 0) == 1.0f);      /* unknown size / headless */
+}
+
 int main(void) {
+	test_auto_scale();
 	chrome_tests(&GS_CHROME_MAC);
 	chrome_tests(&GS_CHROME_TOUCH);
 	/* Mac look is macOS-sized; touch look is clearly bigger for fingers */

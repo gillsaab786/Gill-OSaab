@@ -1,0 +1,86 @@
+#!/usr/bin/python3 -I
+"""Screen scale (how big everything looks): Auto, like Windows' recommended scale, or a fixed size.
+
+  gosaab-display-scale get            current setting: auto | 1 | 1.25 | ... | 2.5
+  gosaab-display-scale set VALUE      save it and apply it now to every screen (wlr-randr)
+  gosaab-display-scale apply          apply the saved setting (e.g. after a screen is plugged in)
+
+The compositor uses the same Auto rule at sign-in (gs_auto_scale in frame.h) and reads a fixed choice
+from GOSAAB_SCALE, which gosaab-session sets from this file.
+"""
+import json
+import math
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "gill-osaab" / "display.conf"
+CHOICES = ["auto", "1", "1.25", "1.5", "1.75", "2", "2.5"]
+
+
+def auto_scale(w_px, h_px, w_mm, h_mm):
+    """Same rule as gs_auto_scale(): 110 ppi = 100%, 25% steps, keep >= 720 points of height."""
+    if min(w_px, h_px, w_mm, h_mm) <= 0:
+        return 1.0
+    ppi = w_px / (w_mm / 25.4)
+    want = math.floor(ppi / 110.0 * 4 + 0.5) / 4
+    most = math.floor(h_px / 720.0 * 4) / 4
+    return max(1.0, min(want, most, 3.0))
+
+
+def get():
+    try:
+        for line in CONF.read_text().splitlines():
+            if line.startswith("scale="):
+                v = line.split("=", 1)[1].strip()
+                return v if v in CHOICES else "auto"
+    except OSError:
+        pass
+    return "auto"
+
+
+def outputs():
+    try:
+        out = subprocess.run(["wlr-randr", "--json"], capture_output=True, text=True, timeout=10).stdout
+        return [o for o in json.loads(out or "[]") if o.get("enabled")]
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+
+
+def scale_for(output, choice):
+    if choice != "auto":
+        return float(choice)
+    mode = next((m for m in output.get("modes", []) if m.get("current")), {})
+    size = output.get("physical_size") or {}
+    return auto_scale(mode.get("width", 0), mode.get("height", 0), size.get("width", 0), size.get("height", 0))
+
+
+def apply(choice=None):
+    choice = choice or get()
+    ok = True
+    for o in outputs():
+        s = scale_for(o, choice)
+        if abs((o.get("scale") or 1) - s) > 0.01:
+            ok = subprocess.run(["wlr-randr", "--output", o["name"], "--scale", f"{s:g}"],
+                                capture_output=True).returncode == 0 and ok
+    return ok
+
+
+def main(argv):
+    cmd = argv[0] if argv else "get"
+    if cmd == "get":
+        print(get())
+        return 0
+    if cmd == "set" and len(argv) > 1 and argv[1] in CHOICES:
+        CONF.parent.mkdir(parents=True, exist_ok=True)
+        CONF.write_text(f"scale={argv[1]}\n")
+        return 0 if apply(argv[1]) else 1
+    if cmd == "apply":
+        return 0 if apply() else 1
+    print(__doc__.strip())
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Game Mode's main program inside gamescope: Steam, kept running like on SteamOS.
+# Steam restarts itself to finish its first-time setup and every client update; if it ran straight
+# as gamescope's child, gamescope (and the whole Game Mode session) ended with it - on a GPD Game Mode
+# closed seconds after starting ("launch: Primary child shut down!"). So run it in a loop, and only
+# stop when you switch to the desktop, the PC is shutting down, or Steam keeps dying at once.
+arrive="$HOME/.cache/gill-osaab/arrive"
+quick=0
+while :; do
+  start=$(date +%s)
+  echo "gosaab-steam-loop: starting Steam"
+  steam -gamepadui -steamos3 -steampal -steamdeck "$@"
+  rc=$?
+  ran=$(( $(date +%s) - start ))
+  echo "gosaab-steam-loop: Steam exited ($rc) after ${ran}s"
+  [ "$(cat "$arrive" 2>/dev/null)" = gill-osaab ] && exit 0          # "Switch to Desktop"
+  systemctl is-system-running 2>/dev/null | grep -q stopping && exit 0  # power off / restart
+  if [ "$ran" -lt 20 ]; then
+    quick=$((quick + 1))
+    [ "$quick" -ge 5 ] && { echo "gosaab-steam-loop: Steam keeps closing at once; giving up"; exit 1; }
+  else
+    quick=0
+  fi
+  sleep 1
+done

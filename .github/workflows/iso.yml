@@ -67,6 +67,9 @@ jobs:
           name = "gill"
           password = "gill"
           groups = ["wheel"]
+          # quiet boot on the USB too (the stick booted with every systemd line on screen on a GPD)
+          [customizations.kernel]
+          append = "rhgb quiet loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0"
           TOML
       - name: bootc-image-builder
         uses: osbuild/bootc-image-builder-action@main
@@ -83,6 +86,7 @@ jobs:
           ls -l "$img"
           # publish it small (half the flashing time); it grows to fill the stick on the first start
           sudo tools/shrink-usb-image.sh "$img" 2
+          sudo tools/check-usb-boot-args.sh "$img"
           sudo xz -T0 -2 -k "$img"
           mkdir -p release
           sudo split -b 1900M -d -a 2 "$img.xz" release/gill-osaab-core-usb.img.xz.part-

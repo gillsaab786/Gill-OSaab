@@ -54,6 +54,24 @@ modules:
         # --- hardware, network, sound
         - linux-firmware
         - alsa-sof-firmware
+        # linux-firmware only *recommends* these, and the image skips weak dependencies: without them a
+        # GPD's Intel AX210 had no Wi-Fi/Bluetooth firmware (iwlwifi-ty-a0-gf-a0, intel/ibt-0041-0041)
+        - iwlwifi-dvm-firmware
+        - iwlwifi-mvm-firmware
+        - iwlwifi-mld-firmware
+        - iwlbluetooth-firmware
+        - intel-vsc-firmware
+        - intel-audio-firmware
+        - intel-gpu-firmware
+        - amd-gpu-firmware
+        - nvidia-gpu-firmware
+        - mt7xxx-firmware
+        - realtek-firmware
+        - atheros-firmware
+        - qcom-firmware
+        - brcmfmac-firmware
+        - cirrus-audio-firmware
+        - nxpwireless-firmware
         - NetworkManager-wifi
         - NetworkManager-bluetooth
         - bluez

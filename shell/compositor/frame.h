@@ -3,6 +3,7 @@
 #define GOSAAB_FRAME_H
 
 #include <stdbool.h>
+#include <math.h>
 
 /* Title bar and traffic-light sizes. Two looks:
  *  - Mac: macOS-sized buttons (14 px) in a 32 px title bar, for mouse and touchpad
@@ -87,6 +88,7 @@ enum gs_zone {
 	GS_ZONE_NONE, GS_ZONE_LEFT, GS_ZONE_RIGHT, GS_ZONE_FILL, GS_ZONE_TOP, GS_ZONE_BOTTOM,
 	GS_ZONE_TL, GS_ZONE_TR, GS_ZONE_BL, GS_ZONE_BR,
 	GS_ZONE_LEFT3, GS_ZONE_CENTRE3, GS_ZONE_RIGHT3, GS_ZONE_LEFT23, GS_ZONE_RIGHT23,
+	GS_ZONE_LEFT4, GS_ZONE_CENTRE2, GS_ZONE_RIGHT4, /* Windows' 25 | 50 | 25 layout */
 	GS_ZONE_COUNT,
 };
 
@@ -96,6 +98,7 @@ static inline void gs_zone_frac(int zone, double f[4]) {
 		{ 0, 0, 1, 1 }, { 0, 0, 0.5, 1 }, { 0.5, 0, 1, 1 }, { 0, 0, 1, 1 }, { 0, 0, 1, 0.5 }, { 0, 0.5, 1, 1 },
 		{ 0, 0, 0.5, 0.5 }, { 0.5, 0, 1, 0.5 }, { 0, 0.5, 0.5, 1 }, { 0.5, 0.5, 1, 1 },
 		{ 0, 0, 1 / 3.0, 1 }, { 1 / 3.0, 0, 2 / 3.0, 1 }, { 2 / 3.0, 0, 1, 1 }, { 0, 0, 2 / 3.0, 1 }, { 1 / 3.0, 0, 1, 1 },
+		{ 0, 0, 0.25, 1 }, { 0.25, 0, 0.75, 1 }, { 0.75, 0, 1, 1 },
 	};
 	int z = zone >= 0 && zone < GS_ZONE_COUNT ? zone : 0;
 	for (int i = 0; i < 4; i++) {
@@ -138,6 +141,21 @@ static inline int gs_drag_zone(int ax, int ay, int aw, int ah, double x, double 
 	}
 	(void)bottom;
 	return GS_ZONE_NONE;
+}
+
+/* Screen scale chosen by itself, like Windows' "recommended" scale: from pixel density (110 ppi = 100%),
+ * in 25% steps, but never so big that less than 720 points of height are left (a 7" 1280x800 Deck stays
+ * at 100%; a 10" 2560x1600 GPD gets 200%; a 13" 1080p laptop 150%; a 27" 4K screen 150%).
+ * Unknown physical size (projectors, headless) -> 100%. */
+static inline float gs_auto_scale(int w_px, int h_px, int w_mm, int h_mm) {
+	if (w_px <= 0 || h_px <= 0 || w_mm <= 0 || h_mm <= 0) return 1.0f;
+	double ppi = w_px / (w_mm / 25.4);
+	double want = floor(ppi / 110.0 * 4.0 + 0.5) / 4.0;   /* nearest 25% */
+	double most = floor(h_px / 720.0 * 4.0) / 4.0;         /* keep >= 720 points tall */
+	double s = want < most ? want : most;
+	if (s < 1.0) s = 1.0;
+	if (s > 3.0) s = 3.0;
+	return (float)s;
 }
 
 #endif

@@ -323,6 +323,8 @@ struct gs_toplevel {
 	struct wl_listener request_move, request_resize, request_maximize, request_minimize, request_fullscreen;
 	bool mapped, placed, maximized, minimized, fullscreen, ssd, activated, tiled;
 	int tile_zone;              /* enum gs_zone while tiled */
+	bool clip_on;               /* content clipped to its geometry (server-side title bar) */
+	struct wlr_box clip_box;
 	bool reveal;                /* full screen: title bar shown because the pointer is at the top */
 	struct wlr_box saved; /* frame box before zoom/fullscreen */
 	struct wlr_xdg_toplevel_decoration_v1 *decoration;
@@ -665,6 +667,7 @@ static void titlebar_create(struct gs_toplevel *t) {
 struct visual_args {
 	struct gs_toplevel *toplevel;
 	float scale, alpha;
+	const struct wlr_box *clip; /* the window geometry shown under a Gill(OS) title bar, or NULL */
 };
 
 static void style_buffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *data) {
@@ -680,6 +683,10 @@ static void style_buffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *
 		wlr_scene_buffer_set_corner_radii(buffer, content_corners(args->toplevel));
 		wlr_scene_blur_set_transparency_mask_source(args->toplevel->blur, buffer);
 		int w = surface->current.width, h = surface->current.height;
+		if (args->clip) { /* clipped to the window geometry: draw just that part */
+			w = args->clip->width;
+			h = args->clip->height;
+		}
 		if (args->scale < 0.999f) {
 			wlr_scene_buffer_set_dest_size(buffer, (int)lroundf(w * args->scale), (int)lroundf(h * args->scale));
 		} else {
@@ -700,7 +707,20 @@ static void apply_toplevel_visual(struct gs_toplevel *t, float scale, float alph
 	titlebar_layout(t, dx, dy, scale, alpha);
 	wlr_scene_node_set_position(&t->xdg_tree->node,
 		dx + (int)lroundf(-geo->x * scale), dy + sth + (int)lroundf(-geo->y * scale));
-	struct visual_args args = { t, scale, alpha };
+	/* Show only the window geometry under a Gill(OS) title bar, so the app lines up with its frame
+	 * (Brave/Chromium kept CSD-style insets around its page and stuck out past the frame on a GPD).
+	 * The clip goes on the surface's subsurface tree: wlr_scene_xdg_surface_create() makes it the first
+	 * child of the xdg tree (set_clip on the xdg tree itself silently did nothing). Client-decorated
+	 * windows keep their own margins: they resize from there. */
+	bool clip_on = (title_h(t) > 0 || t->maximized || t->fullscreen) && geo->width > 0 && geo->height > 0;
+	if (!wl_list_empty(&t->xdg_tree->children) && (clip_on != t->clip_on ||
+			(clip_on && memcmp(&t->clip_box, geo, sizeof(*geo)) != 0))) {
+		struct wlr_scene_node *surface_tree = wl_container_of(t->xdg_tree->children.next, surface_tree, link);
+		wlr_scene_subsurface_tree_set_clip(surface_tree, clip_on ? geo : NULL);
+		t->clip_on = clip_on;
+		t->clip_box = *geo;
+	}
+	struct visual_args args = { t, scale, alpha, clip_on ? geo : NULL };
 	wlr_scene_node_for_each_buffer(&t->xdg_tree->node, style_buffer, &args);
 
 	bool flat = t->maximized || t->fullscreen;
@@ -730,7 +750,6 @@ static void apply_toplevel_visual(struct gs_toplevel *t, float scale, float alph
 		.corners = corner_radii_all(sradius),
 		.area = { sigma, sigma - SHADOW_OFFSET_Y, sw, sh },
 	});
-	wlr_scene_subsurface_tree_set_clip(&t->xdg_tree->node, geo);
 }
 
 /* Where a minimised window flies to: its Dock icon, or the bottom middle of the screen. */
@@ -1301,9 +1320,22 @@ static void layer_commit(struct wl_listener *listener, void *data) {
 	}
 }
 
+static void shell_ipc(const char *call);
+
+/* the on-screen keyboard (wvkbd) showing or hiding: the shell floats a "Hide keyboard" button above it */
+static void osk_tell_shell(struct gs_layer *l, bool shown) {
+	const char *ns = l->layer_surface->namespace;
+	if (ns && strncmp(ns, "wvkbd", 5) == 0) {
+		char call[64];
+		snprintf(call, sizeof(call), "shell osk %d", shown ? (int)l->layer_surface->current.actual_height : 0);
+		shell_ipc(call);
+	}
+}
+
 static void layer_map(struct wl_listener *listener, void *data) {
 	struct gs_layer *l = wl_container_of(listener, l, map);
 	l->mapped = true;
+	osk_tell_shell(l, true);
 	arrange_layers(l->server);
 	layer_update_blur(l);
 	if (l->layer_surface->current.keyboard_interactive != ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE &&
@@ -1315,6 +1347,7 @@ static void layer_map(struct wl_listener *listener, void *data) {
 static void layer_unmap(struct wl_listener *listener, void *data) {
 	struct gs_layer *l = wl_container_of(listener, l, unmap);
 	l->mapped = false;
+	osk_tell_shell(l, false);
 	arrange_layers(l->server);
 	struct gs_server *server = l->server;
 	if (server->seat->keyboard_state.focused_surface == l->layer_surface->surface) {
@@ -2360,36 +2393,18 @@ static void menu_text(struct wlr_scene_tree *tree, const char *text, const char 
 	}
 }
 
-/* one small screen picture with the zone(s) lit in blue */
-static void menu_icon(struct gs_server *server, int kind, int arg, int x, int y, int iw, int ih) {
-	if (menu_n >= MENU_MAX) {
-		return;
-	}
-	struct gs_menu_item *it = &menu_items[menu_n++];
-	it->kind = kind;
-	it->arg = arg;
-	it->box = (struct wlr_box){ server->menu_box.x + x, server->menu_box.y + y, iw, ih };
-	it->bg = wlr_scene_rect_create(server->menu_tree, iw, ih, MENU_ITEM_BG);
-	wlr_scene_rect_set_corner_radii(it->bg, corner_radii_all(6));
-	wlr_scene_node_set_position(&it->bg->node, x, y);
-	int zones[4] = { arg }, nz = 1;
-	if (kind == MI_ARRANGE) {
-		nz = arg;
-		for (int i = 0; i < nz; i++) {
-			zones[i] = arrange_zones[arg][i];
-		}
-	}
-	for (int i = 0; i < nz; i++) {
-		int b[4];
-		gs_zone_box(zones[i] == GS_ZONE_FILL ? GS_ZONE_NONE : zones[i], x + 4, y + 4, iw - 8, ih - 8, 2, b);
-		float a = i == 0 ? 1.0f : 0.55f;
-		float c[4];
-		scale_color(MENU_ACCENT, a, c);
-		struct wlr_scene_rect *r = wlr_scene_rect_create(server->menu_tree, b[2], b[3], c);
-		wlr_scene_rect_set_corner_radii(r, corner_radii_all(3));
-		wlr_scene_node_set_position(&r->node, b[0], b[1]);
-	}
-}
+/* Windows 11 snap layouts: each picture is a screen split into zones; click the zone the window should
+ * fill (the zone under the pointer lights up in blue). Click the green button itself for full screen. */
+static const int snap_layouts[6][4] = {
+	{ GS_ZONE_LEFT, GS_ZONE_RIGHT, -1 },                        /* 50 | 50 */
+	{ GS_ZONE_LEFT23, GS_ZONE_RIGHT3, -1 },                     /* 66 | 33 */
+	{ GS_ZONE_LEFT3, GS_ZONE_CENTRE3, GS_ZONE_RIGHT3, -1 },     /* 33 | 33 | 33 */
+	{ GS_ZONE_LEFT, GS_ZONE_TR, GS_ZONE_BR, -1 },               /* 50 | 25/25 */
+	{ GS_ZONE_TL, GS_ZONE_TR, GS_ZONE_BL, GS_ZONE_BR },         /* quarters */
+	{ GS_ZONE_LEFT4, GS_ZONE_CENTRE2, GS_ZONE_RIGHT4, -1 },     /* 25 | 50 | 25 */
+};
+static const float SNAP_ZONE[4] = { 0.55f * 0.5f, 0.55f * 0.5f, 0.57f * 0.5f, 0.5f };
+static const float SNAP_TILE[4] = { 0.06f, 0.06f, 0.06f, 0.06f };
 
 static void menu_open(struct gs_server *server, struct gs_toplevel *t) {
 	menu_close(server);
@@ -2398,12 +2413,12 @@ static void menu_open(struct gs_server *server, struct gs_toplevel *t) {
 		return;
 	}
 	bool big = server->touch_big;
-	int iw = big ? 58 : 44, ih = big ? 38 : 29, gap = big ? 10 : 7, pad = big ? 14 : 11;
-	int label_h = big ? 24 : 20, fs_h = big ? 44 : 30;
+	int iw = big ? 104 : 86, ih = big ? 66 : 54, gap = big ? 12 : 9, pad = big ? 14 : 12;
+	int label_h = big ? 26 : 22, fs_h = big ? 44 : 32;
 	const char *label_font = big ? "Inter Semi-Bold 11" : "Inter Semi-Bold 9";
 	const char *item_font = big ? "Inter 13" : "Inter 11";
-	int w = pad * 2 + iw * 4 + gap * 3;
-	int h = pad + label_h + (ih + gap) * 3 + label_h + ih + gap + 8 + fs_h + pad - 4;
+	int w = pad * 2 + iw * 3 + gap * 2;
+	int h = pad + label_h + (ih + gap) * 2 + 6 + fs_h + pad - 4;
 	int fw = frame_w(t);
 	int gx = t->tree->node.x + gs_button_cx(chrome, fw, 2);
 	int gy = t->tree->node.y + chrome->title_h / 2;
@@ -2432,27 +2447,27 @@ static void menu_open(struct gs_server *server, struct gs_toplevel *t) {
 		(float[4]){ 0.11f * 0.82f, 0.11f * 0.82f, 0.13f * 0.82f, 0.82f });
 	wlr_scene_rect_set_corner_radii(bg, corner_radii_all(14));
 	static const float label_color[4] = { 0.62f, 0.62f, 0.66f, 1.0f };
-	static const int rows[3][4] = {
-		{ GS_ZONE_LEFT, GS_ZONE_RIGHT, GS_ZONE_TOP, GS_ZONE_BOTTOM },
-		{ GS_ZONE_TL, GS_ZONE_TR, GS_ZONE_BL, GS_ZONE_BR },
-		{ GS_ZONE_LEFT3, GS_ZONE_CENTRE3, GS_ZONE_RIGHT3, GS_ZONE_LEFT23 },
-	};
 	int cy = pad;
-	menu_text(server->menu_tree, "Move & Resize", label_font, label_color, pad + 2, cy);
+	menu_text(server->menu_tree, "Snap layouts", label_font, label_color, pad + 2, cy);
 	cy += label_h;
-	for (int r = 0; r < 3; r++) {
-		for (int c = 0; c < 4; c++) {
-			menu_icon(server, MI_ZONE, rows[r][c], pad + c * (iw + gap), cy, iw, ih);
+	for (int l = 0; l < 6; l++) {
+		int tx = pad + (l % 3) * (iw + gap), ty = cy + (l / 3) * (ih + gap);
+		struct wlr_scene_rect *tile = wlr_scene_rect_create(server->menu_tree, iw, ih, SNAP_TILE);
+		wlr_scene_rect_set_corner_radii(tile, corner_radii_all(8));
+		wlr_scene_node_set_position(&tile->node, tx, ty);
+		for (int z = 0; z < 4 && snap_layouts[l][z] >= 0 && menu_n < MENU_MAX; z++) {
+			int b[4];
+			gs_zone_box(snap_layouts[l][z], tx + 5, ty + 5, iw - 10, ih - 10, 3, b);
+			struct gs_menu_item *it = &menu_items[menu_n++];
+			it->kind = MI_ZONE;
+			it->arg = snap_layouts[l][z];
+			it->box = (struct wlr_box){ x + b[0], y + b[1], b[2], b[3] };
+			it->bg = wlr_scene_rect_create(server->menu_tree, b[2], b[3], SNAP_ZONE);
+			wlr_scene_rect_set_corner_radii(it->bg, corner_radii_all(4));
+			wlr_scene_node_set_position(&it->bg->node, b[0], b[1]);
 		}
-		cy += ih + gap;
 	}
-	menu_text(server->menu_tree, "Fill & Arrange", label_font, label_color, pad + 2, cy);
-	cy += label_h;
-	for (int n = 1; n <= 4; n++) {
-		menu_icon(server, n == 1 ? MI_ZONE : MI_ARRANGE, n == 1 ? GS_ZONE_FILL : n, pad + (n - 1) * (iw + gap),
-			cy, iw, ih);
-	}
-	cy += ih + gap + 4;
+	cy += (ih + gap) * 2 + 2;
 	struct wlr_scene_rect *line = wlr_scene_rect_create(server->menu_tree, w - pad * 2, 1,
 		(float[4]){ 0.14f, 0.14f, 0.14f, 0.14f });
 	wlr_scene_node_set_position(&line->node, pad, cy - 4);
@@ -2464,8 +2479,8 @@ static void menu_open(struct gs_server *server, struct gs_toplevel *t) {
 		it->bg = wlr_scene_rect_create(server->menu_tree, it->box.width, fs_h, (float[4]){ 0, 0, 0, 0 });
 		wlr_scene_rect_set_corner_radii(it->bg, corner_radii_all(8));
 		wlr_scene_node_set_position(&it->bg->node, pad - 4, cy);
-		menu_text(server->menu_tree, t->fullscreen ? "Exit Full Screen" : "Enter Full Screen", item_font,
-			COLOR_TEXT_ACTIVE, pad + 6, cy + (big ? 11 : 7));
+		menu_text(server->menu_tree, t->fullscreen ? "Exit Full Screen" : "Full Screen", item_font,
+			COLOR_TEXT_ACTIVE, pad + 6, cy + (big ? 11 : 8));
 	}
 	schedule_frames(server);
 }
@@ -2487,6 +2502,8 @@ static void menu_set_hover(struct gs_server *server, int idx) {
 		bool on = i == idx;
 		if (menu_items[i].kind == MI_FULLSCREEN) {
 			wlr_scene_rect_set_color(menu_items[i].bg, on ? MENU_ACCENT : (float[4]){ 0, 0, 0, 0 });
+		} else if (menu_items[i].kind == MI_ZONE) {
+			wlr_scene_rect_set_color(menu_items[i].bg, on ? MENU_ACCENT : SNAP_ZONE); /* the zone lights up */
 		} else {
 			wlr_scene_rect_set_color(menu_items[i].bg, on ? MENU_ITEM_HOVER : MENU_ITEM_BG);
 		}
@@ -2653,6 +2670,26 @@ static void reveal_update(struct gs_server *server) {
 
 /* Settings > Device > Touch: how long title bars stay big after a touch (input.conf
  * touch_buttons=5|10|20|30|always). Returns minutes, 0 for always. */
+/* Settings > Appearance > On-screen keyboard: 0 automatic (after a tap, not while typing on a real
+ * keyboard), 1 whenever a text box is selected, 2 never by itself (Control Centre still opens it) */
+enum { OSK_AUTO, OSK_ALWAYS, OSK_OFF };
+static int osk_setting(void) {
+	const char *home = getenv("HOME");
+	char path[512], line[128];
+	snprintf(path, sizeof(path), "%s/.config/gill-osaab/input.conf", home ? home : "/");
+	int mode = OSK_AUTO;
+	FILE *f = fopen(path, "r");
+	if (f) {
+		while (fgets(line, sizeof(line), f)) {
+			if (strncmp(line, "osk=", 4) == 0) {
+				mode = strncmp(line + 4, "always", 6) == 0 ? OSK_ALWAYS : strncmp(line + 4, "off", 3) == 0 ? OSK_OFF : OSK_AUTO;
+			}
+		}
+		fclose(f);
+	}
+	return mode;
+}
+
 static int touch_setting_minutes(void) {
 	const char *home = getenv("HOME");
 	char path[512], line[128];
@@ -2733,11 +2770,24 @@ static void touch_settings_load(struct gs_server *server) {
 #define OSK_CMD "wvkbd-mobintl -L 300 -H 260 -R 12 --bg 1c1c1ed9 --fg 48484af2 --fg-sp 2c2c2ef2 " \
 	"--press 0a84ffff --press-sp 0a84ffff --text ffffffff --text-sp ffffffff --fn 'Inter 18'"
 
-/* Like an iPad: the keyboard pops up when a text box is tapped, unless a real keyboard was used
- * more recently than the touch screen. */
+/* Like Windows' touch keyboard: it pops up only when a text box is *tapped* on the touch screen (an
+ * app focusing a box by itself, or a click with the mouse, never shows it), and not at all while a
+ * real keyboard is being typed on (letters typed in the last 30 minutes). */
+#define OSK_TAP_MS 1500
+#define OSK_TYPED_MS (30 * 60 * 1000)
 static void osk_show(struct gs_server *server) {
-	if (!server->has_touch || server->last_touch_ms <= server->last_key_ms || server->last_touch_ms <= 0 ||
-			getenv("GOSAAB_NO_OSK")) {
+	double now = now_ms();
+	int mode = osk_setting();
+	if (mode == OSK_OFF || getenv("GOSAAB_NO_OSK")) {
+		return;
+	}
+	if (mode == OSK_ALWAYS) {
+		server->osk_auto_shown = true;
+		spawn("pkill --signal USR2 -x wvkbd-mobintl || exec " OSK_CMD);
+		return;
+	}
+	if (!server->has_touch || server->last_touch_ms <= 0 || now - server->last_touch_ms > OSK_TAP_MS ||
+			(server->last_key_ms > 0 && now - server->last_key_ms < OSK_TYPED_MS) || getenv("GOSAAB_NO_OSK")) {
 		return;
 	}
 	server->osk_auto_shown = true;
@@ -2948,8 +2998,12 @@ static void keyboard_key(struct wl_listener *listener, void *data) {
 	struct gs_server *server = kb->server;
 	struct wlr_keyboard_key_event *event = data;
 	user_activity(server);
-	if (!kb->virtual) {
-		server->last_key_ms = now_ms(); /* a real keyboard: don't pop up the on-screen one */
+	uint32_t k = event->keycode; /* evdev codes: digits, letter rows, space */
+	bool typing = (k >= 2 && k <= 11) || (k >= 16 && k <= 25) || (k >= 30 && k <= 38) || (k >= 44 && k <= 50) || k == 57;
+	if (!kb->virtual && typing && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		/* someone typed on a real keyboard: don't pop up the on-screen one (handheld buttons and
+		 * volume keys don't count) */
+		server->last_key_ms = now_ms();
 	}
 	uint32_t keycode = event->keycode + 8;
 	const xkb_keysym_t *syms;
@@ -3181,11 +3235,19 @@ static struct gs_hit hit_test(struct gs_server *server, double lx, double ly) {
 			lx - t->tree->node.x, ly - t->tree->node.y, &hit.edges);
 		return hit;
 	}
-	if (hit.surface) {
+	bool on_desktop = node == NULL; /* only the wallpaper or desktop widgets under the pointer */
+	for (struct wlr_scene_tree *tree = node ? node->parent : NULL; tree && !hit.toplevel; tree = tree->node.parent) {
+		if (tree == server->layers.background || tree == server->layers.bottom) {
+			on_desktop = true;
+			break;
+		}
+	}
+	if (hit.surface && !on_desktop) {
 		hit.part = hit.toplevel ? GS_PART_CONTENT : GS_PART_NONE;
 		return hit;
 	}
-	/* Nothing drawn here: maybe just outside a server-side window's edge (resize grip) */
+	/* Over the desktop, maybe just outside a server-side window's edge (resize grip). The wallpaper is
+	 * a surface too, so without this check the grips never worked on a real desktop. */
 	struct gs_toplevel *t;
 	wl_list_for_each(t, &server->toplevels, link) {
 		if (t->minimized || !t->mapped || t->ws != server->ws || t->maximized || t->fullscreen || title_h(t) == 0) {
@@ -3196,11 +3258,13 @@ static struct gs_hit hit_test(struct gs_server *server, double lx, double ly) {
 			lx - t->tree->node.x, ly - t->tree->node.y, &edges);
 		if (part == GS_PART_RESIZE) {
 			hit.toplevel = t;
+			hit.surface = NULL;
 			hit.part = part;
 			hit.edges = edges;
 			return hit;
 		}
 	}
+	hit.part = GS_PART_NONE;
 	return hit;
 }
 
@@ -3951,6 +4015,9 @@ static void output_mgr_apply_or_test(struct gs_server *server, struct wlr_output
 		wlr_output_head_v1_state_apply(&head->state, &state);
 		ok = ok && (test ? wlr_output_test_state(wo, &state) : wlr_output_commit_state(wo, &state));
 		wlr_output_state_finish(&state);
+		if (ok && !test && wo->scale > server->scale) {
+			server->scale = wo->scale; /* title text drawn sharp at the new scale */
+		}
 		if (ok && !test) {
 			if (head->state.enabled) {
 				wlr_output_layout_add(server->output_layout, wo, head->state.x, head->state.y);
@@ -4018,6 +4085,21 @@ static void server_new_output(struct wl_listener *listener, void *data) {
 			sscanf(size, "%dx%d", &w, &h);
 		}
 		wlr_output_state_set_custom_mode(&state, w, h, 60000);
+	}
+	/* Screen scale: what you picked in Settings > Display (GOSAAB_SCALE), else chosen from the screen's
+	 * size like Windows' recommended scale (a 10" 2560x1600 GPD was unreadable at 100%) */
+	{
+		int pw = mode ? mode->width : wlr_output->width, ph = mode ? mode->height : wlr_output->height;
+		const char *want = getenv("GOSAAB_SCALE");
+		float sc = want && atof(want) >= 1.0 ? (float)atof(want) : 0;
+		if (sc <= 0) {
+			sc = gs_auto_scale(pw, ph, wlr_output->phys_width, wlr_output->phys_height);
+		}
+		if (sc > 1.0f) {
+			wlr_output_state_set_scale(&state, sc);
+			wlr_log(WLR_INFO, "%s: %dx%d, %dx%d mm -> scale %.2f", wlr_output->name, pw, ph,
+				wlr_output->phys_width, wlr_output->phys_height, sc);
+		}
 	}
 	if (getenv("GOSAAB_VRR") && wlr_output->adaptive_sync_supported) { /* VRR / FreeSync when switched on */
 		wlr_output_state_set_adaptive_sync_enabled(&state, true);

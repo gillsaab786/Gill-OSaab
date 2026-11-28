@@ -32,6 +32,7 @@ jobs:
               dnf -y -q install wvkbd >/dev/null 2>&1 || { git clone -q https://github.com/jjsullivan5196/wvkbd /tmp/wvkbd && \
                 git -C /tmp/wvkbd checkout -q f7e9ea3a7565decd0d120861c1cb36a7b6836244 && \
                 make -s -C /tmp/wvkbd LAYOUT=mobintl wvkbd-mobintl >/dev/null && install -m 0755 /tmp/wvkbd/wvkbd-mobintl /usr/bin/; } || echo "no wvkbd"
+              dnf -y -q install chromium >/dev/null 2>&1 || echo "no chromium"
               dnf -y -q install xclock >/dev/null 2>&1 || dnf -y -q install xorg-x11-apps >/dev/null 2>&1 || echo "no xclock"
               dnf -y -q install quickshell >/dev/null 2>&1 || { dnf -y -q install dnf-plugins-core >/dev/null; \
                 dnf -y -q copr enable errornointernet/quickshell >/dev/null; dnf -y -q install quickshell >/dev/null; }

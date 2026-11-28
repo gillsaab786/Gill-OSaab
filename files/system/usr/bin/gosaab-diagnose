@@ -35,6 +35,11 @@ NOISE = [
     r"Bluetooth: hci\d+: Malformed", r"kauditd", r"tpm tpm\d+: \[Firmware Bug\]", r"x86/cpu: SGX disabled",
     r"usb .*: device descriptor read/64, error", r"Direct firmware load for .*\.ucode failed",
     r"wireplumber.*(SPA|spa)\.bluez5", r"Failed to start .*rtkit", r"sddm-helper.*pam_kwallet",
+    # seen on a real GPD, all harmless: bootc's read-only /usr and /boot layout, firmware features the
+    # platform doesn't have, and the iwlwifi hint lines (the missing file itself is its own problem)
+    r"/boot/loader/entries.*symbolic links", r"\"/usr/local/\S*\": Read-only file system", r"fchmod\(\) of / failed: Read-only", r"virt/tdx: TDX not supported",
+    r"No support for _PRR ACPI method", r"Failed to read MSFT supported features", r"calc_l1\d?_pwron",
+    r"iwlwifi .*check git://", r"iwlwifi .*no suitable firmware found", r"agetty.*ttyS\d",
 ]
 NOISE_RE = re.compile("|".join(NOISE), re.I)
 SEVERITY = {"security": 3, "crash": 3, "missing-driver": 3, "failed-service": 2, "missing-firmware": 2, "update-failed": 2, "install-failed": 3,

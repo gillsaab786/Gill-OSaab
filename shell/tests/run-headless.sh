@@ -333,10 +333,25 @@ EOF9b
   echo touchreset >>"$CLICKS"; sleep 1.0; shot 37d-touch-reset
   N=($(lights 37d-touch-reset)); echo "back to Mac size: ${N[*]:-none}"
   check "when the touch time is up, buttons go back to Mac size" "[ \${#N[@]} -eq 6 ] && [ \$((N[0] - N[2])) -le 26 ]"
+  # Windows-style snap layouts: rest on green, click the left zone of the 50|50 picture -> left half
+  P=($(lights 37d-touch-reset))
+  if [ ${#P[@]} -eq 6 ]; then
+    echo "move ${P[4]} ${P[5]}" >>"$CLICKS"; sleep 1.3; shot 37e-snap-layouts
+    mx=$((P[4] - 150)); [ $mx -lt 6 ] && mx=6; [ $((mx + 300)) -gt 1914 ] && mx=$((1914 - 300))
+    click $((mx + 36)) $((P[5] - 16 + 34 + 61)); sleep 1.5; shot 37f-snap-zone
+    Z=($(lights 37f-snap-zone)); echo "after picking the left zone: ${Z[*]:-none}"
+    check "snap layouts: clicking a zone snaps the window there (left half)" "[ \${#Z[@]} -eq 6 ] && [ \${Z[0]} -lt 960 ] && [ \${Z[0]} -gt 800 ]"
+  fi
   # Split screen: drag the front window's title bar to the left edge -> left half
   shot 38-before-snap
   S=($(lights 38-before-snap)); echo "front window lights: ${S[*]:-none}"
   if [ ${#S[@]} -eq 6 ]; then
+    # Windows-style resize: grab 3 px outside the right edge (over the wallpaper) and drag right
+    rx=$((S[0] + 23)); ry=$((S[1] + 120)); tx=$((rx + 150 > 1900 ? 1900 : rx + 150))
+    echo "drag $rx $ry $tx $ry" >>"$CLICKS"; sleep 1.5; shot 38b-edge-resized
+    R=($(lights 38b-edge-resized)); echo "after edge resize: ${R[*]:-none}"
+    check "dragging just outside a window's edge resizes it (grips work over the wallpaper)" "[ \${#R[@]} -eq 6 ] && [ \$((R[0] - S[0])) -ge 60 ]"
+    [ ${#R[@]} -eq 6 ] && S=("${R[@]}")
     echo "drag $((S[4] - 120)) ${S[5]} 1 500" >>"$CLICKS"; sleep 1.5; shot 39-snapped-left
     T=($(lights 39-snapped-left)); echo "after snap: ${T[*]:-none}"
     check "dragging to the left edge snaps the window to the left half" "[ \${#T[@]} -eq 6 ] && [ \${T[0]} -lt 960 ] && [ \${T[0]} -gt 800 ] && [ \${T[1]} -lt 40 ]"
@@ -395,6 +410,20 @@ if command -v qs >/dev/null; then
   check "shell starts and answers" "qs -p $SHELLDIR ipc call shell ping | grep -q ok"
   foot -W 90x26 -T "Terminal" -e sh -c 'sleep 300' &
   sleep 2; shot 21-shell-window
+  # Dock magnification: the pointer over the terminal's icon makes it and its neighbours grow
+  echo "move 923 1040" >>"$CLICKS"; sleep 0.8; shot 21b-dock-magnified
+  echo "move 960 500" >>"$CLICKS"; sleep 0.8
+  python3 - "$OUT" <<'EOFM' || fail=1
+import sys
+from PIL import Image, ImageChops, ImageStat
+o = sys.argv[1]
+box = (660, 900, 1260, 1080)
+a, b = (Image.open(f"{o}/{n}.png").convert("RGB").crop(box) for n in ("21-shell-window", "21b-dock-magnified"))
+c = ImageStat.Stat(ImageChops.difference(a, b).convert("L").point(lambda v: 255 if v > 30 else 0)).mean[0] / 255
+print("dock magnify change", round(c, 3))
+print(("PASS: " if c > 0.02 else "FAIL: ") + "Dock icons grow under the pointer")
+sys.exit(0 if c > 0.02 else 1)
+EOFM
   notify-send -a "Firefox" -i firefox -h int:value:42 "Downloading Gill(OS).iso" "1.2 GB of 2.9 GB — 3 min left"
   sleep 0.15; shot 22a-banner-sliding
   sleep 1.5; shot 22-notification
@@ -449,6 +478,12 @@ if command -v qs >/dev/null; then
   if command -v wvkbd-mobintl >/dev/null; then
     qs -p "$SHELLDIR" ipc call shell keyboard; sleep 1.5; shot 23b-onscreen-keyboard
     check "on-screen keyboard opens" "pgrep -x wvkbd-mobintl >/dev/null"
+    oh=$(qs -p "$SHELLDIR" ipc call shell oskHeight 2>/dev/null); echo "keyboard height told to the shell: $oh"
+    check "a Hide keyboard button floats above the on-screen keyboard" "[ \"\${oh:-0}\" -gt 100 ] 2>/dev/null"
+    qs -p "$SHELLDIR" ipc call shell hideKeyboard; sleep 1.0; shot 23c-keyboard-hidden
+    oh=$(qs -p "$SHELLDIR" ipc call shell oskHeight 2>/dev/null)
+    check "Hide keyboard closes it" "[ \"\${oh:-1}\" = 0 ]"
+    qs -p "$SHELLDIR" ipc call shell keyboard; sleep 1.0
     qs -p "$SHELLDIR" ipc call shell keyboard; sleep 0.5
   fi
   # security: an app in a sandbox can't capture the screen, read the clipboard, inject keys or draw overlays
@@ -582,6 +617,46 @@ EOF8
     check "X11 app opens with a Gill(OS) title bar" "[ -n \"\$(lights 43-x11-app 400)\" ] && ! pgrep -x foot >/dev/null"
   else
     echo "FAIL: X11 support (xwayland-satellite) not available"; fail=1
+  fi
+  # A Chromium browser (Brave on the real image), on Wayland: its page must line up exactly with the
+  # Gill(OS) title bar (on a GPD, Brave's page stuck out past the frame)
+  if command -v chromium-browser >/dev/null; then
+    pkill xclock; sleep 0.5
+    chromium-browser --ozone-platform=wayland --no-sandbox --no-first-run --disable-gpu --user-data-dir=/tmp/chr \
+      --window-size=1000,650 'data:text/html,<body style="margin:0;background:%23ff00ff"></body>' >"$OUT/chromium.log" 2>&1 &
+    sleep 10; shot 45-chromium
+    C=($(lights 45-chromium 400)); echo "chromium lights: ${C[*]:-none}"
+    python3 - "$OUT/45-chromium.png" ${C[@]:-0 0 0 0 0 0} <<'EOFC' || fail=1
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB"); W, H = im.size; px = im.load()
+rx, ry = int(sys.argv[2]), int(sys.argv[3])
+if rx == 0:
+    print("FAIL: Chromium window with a Gill(OS) title bar"); sys.exit(1)
+yt = ry + 11  # lower part of the title bar: below the text, where the corners are square
+tc = px[rx - 60, yt]
+same = lambda a, b, t=14: all(abs(a[i] - b[i]) < t for i in range(3))
+x = rx - 60
+while x > 0 and same(px[x - 1, yt], tc):
+    x -= 1
+tl = x
+x = rx
+while x < W - 1 and (same(px[x + 1, yt], tc) or abs(x - rx) < 12):
+    x += 1
+tr = x
+mag = [(x, y) for y in range(yt + 20, H, 4) for x in range(0, W, 1)
+       if px[x, y][0] > 220 and px[x, y][1] < 40 and px[x, y][2] > 220]
+if not mag:
+    print("FAIL: Chromium page (magenta) not found"); sys.exit(1)
+pl, pr = min(m[0] for m in mag), max(m[0] for m in mag)
+print(f"title bar x {tl}..{tr}, page x {pl}..{pr}")
+ok = abs(tl - pl) <= 3 and abs(tr - pr) <= 3
+print(("PASS: " if ok else "FAIL: ") + "Chromium/Brave page lines up with its title bar (no part sticking out)")
+sys.exit(0 if ok else 1)
+EOFC
+    pkill -f chromium-browser; pkill -f chromium; sleep 0.5
+  else
+    echo "chromium not installed: skipping the browser frame check"
   fi
   # the login screen theme, in SDDM's test mode
   if command -v sddm-greeter-qt6 >/dev/null; then

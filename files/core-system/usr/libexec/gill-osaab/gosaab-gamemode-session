@@ -35,11 +35,13 @@ vrr="--adaptive-sync"
 grep -qE '^vrr[[:space:]]*=[[:space:]]*(off|false|0|no)' /etc/gill-osaab/features.conf 2>/dev/null && vrr=""
 # Run it (not exec) so a Game Mode that keeps failing to start can't trap you in a sign-in loop:
 # 3 quick failures in a row and the PC starts in the desktop instead (Settings > Problems shows it).
+# a leftover "going to the desktop" note would make the Steam loop stop after Steam's first restart
+[ "$(cat "$HOME/.cache/gill-osaab/arrive" 2>/dev/null)" = gill-osaab ] && rm -f "$HOME/.cache/gill-osaab/arrive"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/gill-osaab"
 mkdir -p "$state"
 fails="$state/gamemode-fails"
 started=$(date +%s)
-gamescope -e -f $vrr --mangoapp -- steam -gamepadui -steamos3 -steampal -steamdeck >"$state/gamemode.log" 2>&1
+gamescope -e -f $vrr --mangoapp -- /usr/libexec/gill-osaab/gosaab-steam-loop >"$state/gamemode.log" 2>&1
 rc=$?
 ran=$(( $(date +%s) - started ))
 switching=$(cat "$HOME/.cache/gill-osaab/arrive" 2>/dev/null)

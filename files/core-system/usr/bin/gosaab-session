@@ -14,4 +14,7 @@ export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
 export GOSAAB_TERMINAL="${GOSAAB_TERMINAL:-foot}"
 # VRR / FreeSync on the desktop: on unless switched off (Settings > Optional Features)
 grep -qE '^vrr[[:space:]]*=[[:space:]]*(off|false|0|no)' /etc/gill-osaab/features.conf 2>/dev/null || export GOSAAB_VRR=1
+# screen scale picked in Settings > Display (Auto when unset: the compositor works it out per screen)
+scale=$(sed -n 's/^scale=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/gill-osaab/display.conf" 2>/dev/null)
+case "$scale" in ''|auto) ;; *) export GOSAAB_SCALE="$scale" ;; esac
 exec gosaab-wm -s /usr/libexec/gill-osaab/gosaab-session-start
