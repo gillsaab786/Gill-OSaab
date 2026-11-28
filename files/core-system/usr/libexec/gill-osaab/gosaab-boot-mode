@@ -12,6 +12,9 @@ if [ -z "$mode" ]; then
     *) mode=desktop ;;
   esac
 fi
+# running from the USB stick: start in the desktop, where "Install Gill(OS)" is (Game Mode is one
+# switch away; installed handhelds still start in Game Mode)
+/usr/bin/gosaab-install --live 2>/dev/null && mode=desktop
 # handheld controls (TDP, fans, buttons) for that user
 [ -n "$user" ] && systemctl list-unit-files 'hhd@.service' >/dev/null 2>&1 && systemctl enable --now "hhd@$user" 2>/dev/null
 [ -n "$user" ] || exit 0

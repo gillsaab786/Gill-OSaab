@@ -55,6 +55,8 @@ systemctl enable thermald.service 2>/dev/null || true  # Intel only (see its dro
 systemctl enable gosaab-firstboot-user.service || log "warning: first-boot account service not enabled"
 # The USB image is published small (fast to flash); on a stick it grows to fill it on the first start
 systemctl enable gosaab-grow-usb.service || log "warning: USB grow service not enabled"
+# No serial console on these PCs: its login prompt fails and restarts every 10 s, filling the log
+systemctl mask serial-getty@ttyS0.service || true
 
 # Firewall: nothing on this PC is reachable from the network unless allowed. Allowed: finding printers
 # and other devices (mDNS), Steam Remote Play/LAN game downloads; Android (Waydroid) gets its own

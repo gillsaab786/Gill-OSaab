@@ -32,4 +32,30 @@ feature phone_link && [ -x /usr/libexec/kdeconnectd ] && /usr/libexec/kdeconnect
 # FreeSync / VRR on screens that support it: on unless switched off in Settings
 vrr="--adaptive-sync"
 grep -qE '^vrr[[:space:]]*=[[:space:]]*(off|false|0|no)' /etc/gill-osaab/features.conf 2>/dev/null && vrr=""
-exec gamescope -e -f $vrr --mangoapp -- steam -gamepadui -steamos3 -steampal -steamdeck
+# Run it (not exec) so a Game Mode that keeps failing to start can't trap you in a sign-in loop:
+# 3 quick failures in a row and the PC starts in the desktop instead (Settings > Problems shows it).
+state="${XDG_STATE_HOME:-$HOME/.local/state}/gill-osaab"
+mkdir -p "$state"
+fails="$state/gamemode-fails"
+started=$(date +%s)
+gamescope -e -f $vrr --mangoapp -- steam -gamepadui -steamos3 -steampal -steamdeck >"$state/gamemode.log" 2>&1
+rc=$?
+ran=$(( $(date +%s) - started ))
+switching=$(cat "$HOME/.cache/gill-osaab/arrive" 2>/dev/null)
+if [ "$ran" -lt 90 ] && [ "$switching" != gill-osaab ] && \
+   ! systemctl is-system-running 2>/dev/null | grep -q stopping; then
+  n=$(( $(cat "$fails" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$fails"
+  echo "$(date '+%Y-%m-%d %H:%M:%S') Game Mode failed to start (exit $rc after ${ran}s, $n of 3; see gamemode.log)" \
+    >> "$state/gamemode-start.log"
+  if [ "$n" -ge 3 ]; then
+    rm -f "$fails"
+    pkexec /usr/libexec/gill-osaab/gosaab-session-select-root --boot "$USER" desktop >/dev/null 2>&1
+    mkdir -p "$HOME/.cache/gill-osaab"
+    echo "Game Mode didn't start 3 times, so the desktop opened instead. Settings > Problems has the details." \
+      > "$HOME/.cache/gill-osaab/gamemode-fallback"
+  fi
+else
+  rm -f "$fails"
+fi
+exit $rc
