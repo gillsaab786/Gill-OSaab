@@ -55,6 +55,16 @@ systemctl enable thermald.service 2>/dev/null || true  # Intel only (see its dro
 systemctl enable gosaab-firstboot-user.service || log "warning: first-boot account service not enabled"
 # The USB image is published small (fast to flash); on a stick it grows to fill it on the first start
 systemctl enable gosaab-grow-usb.service || log "warning: USB grow service not enabled"
+# Handheld Daemon's quick-menu window (hhd-ui) ships as an AppImage: run from a FUSE mount in /tmp with
+# Electron's sandbox it crashed on every Game Mode start on a real GPD (trap int3 / SIGBUS). Unpack it
+# once here and start it straight from /usr, without the sandbox (a local settings UI, no web content).
+if [ -f /usr/bin/hhd-ui ] && python3 -c 'import sys; f=open("/usr/bin/hhd-ui","rb"); f.seek(8); sys.exit(f.read(3) != b"AI\x02")'; then
+  mkdir -p /usr/lib/hhd-ui
+  ( cd /usr/lib/hhd-ui && /usr/bin/hhd-ui --appimage-extract >/dev/null && rm -rf app && mv squashfs-root app ) \
+    && chmod -R a+rX /usr/lib/hhd-ui \
+    && printf '#!/bin/sh\n# Gill(OS): unpacked AppImage, no Electron sandbox (see gosaab-core-setup.sh)\nexec /usr/lib/hhd-ui/app/AppRun --no-sandbox "$@"\n' > /usr/bin/hhd-ui \
+    && chmod 755 /usr/bin/hhd-ui || log "warning: couldn't unpack hhd-ui"
+fi
 # No serial console on these PCs: its login prompt fails and restarts every 10 s, filling the log
 systemctl mask serial-getty@ttyS0.service || true
 
