@@ -44,12 +44,14 @@ PanelWindow {
         })
     }
 
+    property real oskAway: ShellState.oskHeight > 0 ? Theme.dockIcon + 60 : 0
+    Behavior on oskAway { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
     property real mouseX: -1000 // pointer along the Dock *at rest* (see DockItem's magnification)
     property real restWidth: 1
 
     Item { // where the Dock takes clicks: the shelf plus room for magnified icons
         id: hitArea
-        x: shelf.x; width: shelf.width
+        x: shelf.x; width: ShellState.oskHeight > 0 ? 0 : shelf.width // no clicks while it's away
         y: shelf.y - (Theme.dockMagnified - Theme.dockIcon); height: shelf.height + (Theme.dockMagnified - Theme.dockIcon)
         z: 10
         // The pointer along the Dock drives the magnification. A HoverHandler sees the pointer even over
@@ -73,7 +75,8 @@ PanelWindow {
         radius: 28
         color: Theme.dock
         GlassRim { radius: 28 }
-        transform: Translate { y: (1 - ShellState.intro) * (Theme.dockIcon + 40) } // rises in on arrival
+        // rises in on arrival; slides away while the on-screen keyboard is up (it covered the keys)
+        transform: Translate { y: (1 - ShellState.intro) * (Theme.dockIcon + 40) + dock.oskAway }
         Behavior on width { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
 
 
