@@ -324,8 +324,6 @@ struct gs_toplevel {
 	bool mapped, placed, maximized, minimized, fullscreen, ssd, activated, tiled;
 	int tile_zone;              /* enum gs_zone while tiled */
 	bool clip_on;               /* content clipped to its geometry (server-side title bar) */
-	struct wlr_box geo;         /* geometry, corrected (see content_geo) */
-	bool geo_warned;
 	struct wlr_box clip_box;
 	bool reveal;                /* full screen: title bar shown because the pointer is at the top */
 	struct wlr_box saved; /* frame box before zoom/fullscreen */
@@ -510,28 +508,8 @@ static struct gs_toplevel *focused_toplevel(struct gs_server *server) {
 
 /* ------------------------------------------------------------------ frame geometry */
 
-/* The window's geometry (the part the frame wraps). Chromium/Brave under a server-side title bar kept
- * reporting the 16 px offset of its own client-side shadow after dropping it, so the page sat 16 px to
- * the left of the frame (seen on a GPD, reproduced in CI): an offset that pushes the geometry past the
- * surface's right/bottom edge is clamped back inside it. */
 static struct wlr_box *content_geo(struct gs_toplevel *t) {
-	const struct wlr_box *g = &t->xdg_toplevel->base->geometry;
-	const struct wlr_surface *s = t->xdg_toplevel->base->surface;
-	t->geo = *g;
-	int sw = s ? s->current.width : 0, sh = s ? s->current.height : 0;
-	if (sw > 0 && t->geo.x > 0 && t->geo.x + t->geo.width > sw) {
-		t->geo.x = sw > t->geo.width ? sw - t->geo.width : 0;
-	}
-	if (sh > 0 && t->geo.y > 0 && t->geo.y + t->geo.height > sh) {
-		t->geo.y = sh > t->geo.height ? sh - t->geo.height : 0;
-	}
-	if ((g->x != t->geo.x || g->y != t->geo.y) && !t->geo_warned) {
-		t->geo_warned = true;
-		wlr_log(WLR_INFO, "%s: geometry %d,%d %dx%d outside its %dx%d surface; using %d,%d",
-			t->xdg_toplevel->app_id ? t->xdg_toplevel->app_id : "?", g->x, g->y, g->width, g->height, sw, sh,
-			t->geo.x, t->geo.y);
-	}
-	return &t->geo;
+	return &t->xdg_toplevel->base->geometry;
 }
 
 static int title_h(struct gs_toplevel *t) {
@@ -729,16 +707,21 @@ static void apply_toplevel_visual(struct gs_toplevel *t, float scale, float alph
 	titlebar_layout(t, dx, dy, scale, alpha);
 	wlr_scene_node_set_position(&t->xdg_tree->node,
 		dx + (int)lroundf(-geo->x * scale), dy + sth + (int)lroundf(-geo->y * scale));
+	bool clip_on = (title_h(t) > 0 || t->maximized || t->fullscreen) && geo->width > 0 && geo->height > 0;
 	/* Show only the window geometry under a Gill(OS) title bar, so the app lines up with its frame
 	 * (Brave/Chromium kept CSD-style insets around its page and stuck out past the frame on a GPD).
 	 * The clip goes on the surface's subsurface tree: wlr_scene_xdg_surface_create() makes it the first
 	 * child of the xdg tree (set_clip on the xdg tree itself silently did nothing). Client-decorated
 	 * windows keep their own margins: they resize from there. */
-	bool clip_on = (title_h(t) > 0 || t->maximized || t->fullscreen) && geo->width > 0 && geo->height > 0;
 	if (!wl_list_empty(&t->xdg_tree->children) && (clip_on != t->clip_on ||
 			(clip_on && memcmp(&t->clip_box, geo, sizeof(*geo)) != 0))) {
 		struct wlr_scene_node *surface_tree = wl_container_of(t->xdg_tree->children.next, surface_tree, link);
 		wlr_scene_subsurface_tree_set_clip(surface_tree, clip_on ? geo : NULL);
+		/* scenefx draws a clipped surface from the clip's corner, at the tree's origin: move the surface
+		 * tree by the clip offset so the shown part stays where it belongs. Without this Chromium/Brave
+		 * (geometry 16,10 inside a 1000x650 surface of shadow) sat 16 px left of its frame - on a GPD
+		 * and in CI. Popups (menus) hang off the xdg tree and are unaffected. */
+		wlr_scene_node_set_position(surface_tree, clip_on ? geo->x : 0, clip_on ? geo->y : 0);
 		t->clip_on = clip_on;
 		t->clip_box = *geo;
 	}
@@ -4547,6 +4530,9 @@ int main(int argc, char *argv[]) {
 	server.new_input.notify = server_new_input;
 	wl_signal_add(&server.backend->events.new_input, &server.new_input);
 	server.seat = wlr_seat_create(server.display, "seat0");
+	/* a pointer from the start (a mouse or touchpad can arrive any time; headless CI has none, and
+	 * without it no app ever got hover - the Dock's zoom couldn't be tested) */
+	wlr_seat_set_capabilities(server.seat, WL_SEAT_CAPABILITY_POINTER);
 	server.request_cursor.notify = seat_request_cursor;
 	wl_signal_add(&server.seat->events.request_set_cursor, &server.request_cursor);
 	server.request_set_selection.notify = seat_request_set_selection;

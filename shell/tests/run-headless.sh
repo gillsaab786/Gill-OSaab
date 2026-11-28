@@ -294,7 +294,7 @@ EOF7
   # every pick went back to the app you were in)
   F=($(lights 30-three-windows))
   echo overview >>"$CLICKS"; sleep 1.2; shot 32b-mission-control-again
-  click 330 540; sleep 1.2; shot 32c-picked-window-1
+  click 500 290; sleep 1.2; shot 32c-picked-window-1   # inside "Window 1" (top left in Mission Control)
   G=($(lights 32c-picked-window-1)); echo "front window before: ${F[*]:-none}, after picking: ${G[*]:-none}"
   check "Mission Control: picking another window brings it to the front" "[ \${#G[@]} -eq 6 ] && [ \"\${G[*]}\" != \"\${F[*]}\" ]"
   # Spaces: slide to space 2 (empty), open a window there, slide back, send a window to space 3
