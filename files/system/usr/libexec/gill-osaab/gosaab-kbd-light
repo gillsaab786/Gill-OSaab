@@ -1,0 +1,100 @@
+#!/usr/bin/python3 -I
+"""Keyboard light: off / low / medium / high on any laptop whose keyboard light Linux can control.
+
+  gosaab-kbd-light status          {"available": bool, "level": "off|low|medium|high", "max": N}
+  gosaab-kbd-light set LEVEL       set it now and remember it
+  gosaab-kbd-light restore         put the remembered level back (at sign-in)
+
+No root needed: the brightness goes through logind (Session.SetBrightness), like GNOME and KDE do.
+Laptops that switch the light only with an Fn key (no kbd_backlight in /sys/class/leds) report
+available: false — the Fn key keeps working there.
+"""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+LEDS = Path("/sys/class/leds")
+LEVELS = {"off": 0.0, "low": 0.34, "medium": 0.67, "high": 1.0}
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "gill-osaab" / "keyboard-light"
+
+
+def find(leds=LEDS):
+    """The keyboard light: (name, max brightness) or None."""
+    try:
+        names = sorted(p.name for p in leds.iterdir() if "kbd_backlight" in p.name)
+    except OSError:
+        return None
+    for name in names:
+        try:
+            top = int((leds / name / "max_brightness").read_text())
+        except (OSError, ValueError):
+            continue
+        if top > 0:
+            return name, top
+    return None
+
+
+def value_for(level, top):
+    v = round(LEVELS[level] * top)
+    return max(1, v) if level != "off" else 0  # a 2-step light still has a "low"
+
+
+def level_for(value, top):
+    if value <= 0:
+        return "off"
+    return min(("low", "medium", "high"), key=lambda lv: abs(value_for(lv, top) - value))
+
+
+def status(leds=LEDS):
+    found = find(leds)
+    if not found:
+        return {"available": False, "level": "off", "max": 0}
+    name, top = found
+    try:
+        cur = int((leds / name / "brightness").read_text())
+    except (OSError, ValueError):
+        cur = 0
+    return {"available": True, "level": level_for(cur, top), "max": top, "name": name}
+
+
+def write(name, value):
+    rc = subprocess.run(["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+                         "org.freedesktop.login1.Session", "SetBrightness", "ssu", "leds", name, str(value)],
+                        capture_output=True, check=False).returncode
+    if rc != 0:  # no logind session (e.g. a test): try directly
+        try:
+            (LEDS / name / "brightness").write_text(str(value))
+        except OSError:
+            return False
+    return True
+
+
+def main(argv):
+    cmd = argv[0] if argv else "status"
+    if cmd == "status":
+        print(json.dumps(status()))
+        return 0
+    found = find()
+    if cmd == "restore":
+        try:
+            level = CONF.read_text().strip()
+        except OSError:
+            return 0
+        if found and level in LEVELS:
+            write(found[0], value_for(level, found[1]))
+        return 0
+    if cmd == "set" and len(argv) > 1 and argv[1] in LEVELS:
+        if not found:
+            print("This keyboard's light can only be changed with its Fn key.", file=sys.stderr)
+            return 1
+        CONF.parent.mkdir(parents=True, exist_ok=True)
+        CONF.write_text(argv[1] + "\n")
+        return 0 if write(found[0], value_for(argv[1], found[1])) else 1
+    print(__doc__.strip())
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

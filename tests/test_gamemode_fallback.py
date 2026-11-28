@@ -1,4 +1,5 @@
 import os
+import time
 import subprocess
 import tempfile
 import unittest
@@ -25,7 +26,8 @@ class GameModeFallback(unittest.TestCase):
             bindir.mkdir()
             log = Path(d, "pkexec.log")
             for name, body in {"pkexec": f'echo "$@" >> {log}', "gosaab-fps": "", "gosaab-gpu": "",
-                               "systemctl": "echo running", "pw-play": ""}.items():
+                               "systemctl": "echo running", "pw-play": "",
+                               "sleep": ""}.items():
                 (bindir / name).write_text(f"#!/bin/sh\n{body}\nexit 0\n")
                 (bindir / name).chmod(0o755)
             for i in range(2):
@@ -42,6 +44,7 @@ class GameModeFallback(unittest.TestCase):
             (home / ".cache/gill-osaab/arrive").write_text("gill-osaab\n")
             self.run_session(home, bindir, 0)
             self.assertFalse((home / ".local/state/gill-osaab/gamemode-fails").exists())
+            time.sleep(1)  # let the session's background jobs finish before the folder is removed
 
 
 if __name__ == "__main__":

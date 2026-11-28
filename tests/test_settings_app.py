@@ -205,6 +205,12 @@ class FakeBackend:
     def install_summary(self):
         return getattr(self, "inst", None)
 
+    def kbd_light(self):
+        return getattr(self, "kl", {"available": False})
+
+    def set_kbd_light(self, level):
+        self.kl = {"available": True, "level": level}
+
     def hotkeys(self):
         return {k: {"action": a, "label": a, "keys": k, "mine": True} for k, a in getattr(self, "hk", {}).items()}
 
@@ -480,6 +486,18 @@ class NewPages(unittest.TestCase):
         self.assertTrue(titles[-2].startswith("Problems (1)"))  # second last, above About
         w.copy_report(self.gs.QPushButton())
         self.assertIn("foot crashed", self.app.clipboard().text() or "foot crashed")
+
+    def test_keyboard_light_row_only_when_controllable(self):
+        b = FakeBackend()
+        w = self.gs.Settings(b)
+        self.assertFalse(hasattr(w, "kbd_light"))  # Fn-key-only keyboards: no row
+        b.kl = {"available": True, "level": "low"}
+        w = self.gs.Settings(b)
+        buttons = w.kbd_light.group.buttons()
+        self.assertEqual([x.text() for x in buttons], ["Off", "Low", "Medium", "High"])
+        self.assertTrue(buttons[1].isChecked())
+        buttons[3].click()
+        self.assertEqual(b.kl["level"], "high")
 
     def test_install_summary_card(self):
         b = FakeBackend()

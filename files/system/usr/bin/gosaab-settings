@@ -187,6 +187,12 @@ class Backend:
             pass
         return default
 
+    def kbd_light(self):
+        return self._json(["/usr/libexec/gill-osaab/gosaab-kbd-light", "status"], {"available": False})
+
+    def set_kbd_light(self, level):
+        self.run(["/usr/libexec/gill-osaab/gosaab-kbd-light", "set", level])
+
     def input_value(self, key, default=""):
         try:
             for line in self.INPUT_CONF.read_text().splitlines():
@@ -2293,6 +2299,13 @@ class Settings(QMainWindow):
                   "Swipe up from the bottom edge for Mission Control, down from the top left for notifications, "
                   "down from the top right for Control Centre. Three fingers: sideways to switch apps. The keyboard "
                   "pops up when you tap a text box.")
+        # keyboard light: only on laptops whose light Linux can control (others use their Fn key)
+        kl = self.backend.kbd_light() if hasattr(self.backend, "kbd_light") else {"available": False}
+        if kl.get("available"):
+            self.kbd_light = segmented([("off", "Off"), ("low", "Low"), ("medium", "Medium"), ("high", "High")],
+                                       kl.get("level", "off"), self.backend.set_kbd_light)
+            p.section("Keyboard", [Row("Keyboard light", "Brightness of the keys' backlight. Kept after a restart.",
+                                       self.kbd_light)])
         reset = p.button("Apply Gill(OS) look (top bar + dock)")
         reset.clicked.connect(self.apply_look)
         p.finish()

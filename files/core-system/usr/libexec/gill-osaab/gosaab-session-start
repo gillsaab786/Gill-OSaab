@@ -40,6 +40,7 @@ feature shared_game_library && (pgrep -x steam >/dev/null || /usr/libexec/gill-o
 # Netflix & co in Brave: protected streaming (Widevine) on, once
 /usr/libexec/gill-osaab/gosaab-widevine ensure 2>/dev/null
 # where this PC is, from Wi-Fi (BeaconDB) or the weather city: live wallpapers follow the real sun
+/usr/libexec/gill-osaab/gosaab-kbd-light restore >/dev/null 2>&1 & # keyboard light as you left it
 # Game Mode kept failing to start and the PC fell back to the desktop: say so once
 fb="$HOME/.cache/gill-osaab/gamemode-fallback"
 [ -f "$fb" ] && ( sleep 8; notify-send -a "Gill(OS)" -i dialog-warning "Game Mode" "$(cat "$fb")"; rm -f "$fb" ) &
