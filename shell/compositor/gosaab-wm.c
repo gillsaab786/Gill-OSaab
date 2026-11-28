@@ -4226,7 +4226,8 @@ static int test_click_tick(void *data) {
 			} else if (sscanf(line, "move %lf %lf", &x, &y) == 2) { /* the mouse moves there (hover) */
 				wlr_cursor_warp(server->cursor, NULL, x, y);
 				reveal_update(server);
-				process_cursor_motion(server, (uint32_t)now_ms()); /* real timestamps: Qt drops time-0 moves */
+				process_cursor_motion(server, (uint32_t)now_ms());
+				wlr_seat_pointer_notify_frame(server->seat); /* apps act on pointer events at the frame */
 			} else if (strncmp(line, "touchreset", 10) == 0) { /* the touch buttons' time ran out */
 				chrome_set(server, false);
 			} else if (sscanf(line, "swipe %lf %lf %lf %lf", &x, &y, &x2, &y2) == 4) { /* one finger swipe */
