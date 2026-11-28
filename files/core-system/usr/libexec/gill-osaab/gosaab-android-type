@@ -1,0 +1,37 @@
+#!/usr/bin/python3 -I
+"""Type text into the Android (Waydroid) text box that has focus - for signing in to Google when the
+keyboard doesn't reach Android's setup screens. Runs as root through pkexec (polkit
+org.gillosaab.android-type): `waydroid shell` needs root. Reads the text from stdin (so a password
+never sits in a command line on the PC), types it with Android's own `input text`.
+
+  echo -n 'me@gmail.com' | pkexec gosaab-android-type        type it
+  pkexec gosaab-android-type --enter                          press Enter (next / sign in)
+"""
+import subprocess
+import sys
+
+MAX = 256
+
+
+def android_escape(text):
+    """`input text` takes one argument; it reads %s as a space."""
+    return text.replace(" ", "%s")
+
+
+def main(argv):
+    if argv[:1] == ["--enter"]:
+        cmd = ["waydroid", "shell", "--", "input", "keyevent", "66"]
+    else:
+        text = sys.stdin.read(MAX + 1)
+        if not text or len(text) > MAX or "\n" in text or "\r" in text:
+            print("nothing to type (or too long)", file=sys.stderr)
+            return 2
+        cmd = ["waydroid", "shell", "--", "input", "text", android_escape(text)]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
+    if r.returncode != 0:
+        print(r.stderr.strip() or "Android isn't running", file=sys.stderr)
+    return r.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

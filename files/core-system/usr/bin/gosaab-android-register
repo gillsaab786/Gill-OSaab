@@ -11,11 +11,19 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt, Signal, QUrl
 from PySide6.QtGui import QDesktopServices, QFont, QGuiApplication
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 URL = "https://www.google.com/android/uncertified"
 DONE = Path.home() / ".config/gill-osaab/android-registered"
 HELPER = "/usr/libexec/gill-osaab/gosaab-android-id"
+TYPER = "/usr/libexec/gill-osaab/gosaab-android-type"
+
+
+def type_into_android(text=None, enter=False):
+    """Type into the focused Android text box (Google sign-in), even when the keyboard doesn't reach it."""
+    cmd = ["pkexec", TYPER] + (["--enter"] if enter else [])
+    r = subprocess.run(cmd, input=text or "", capture_output=True, text=True, check=False)
+    return r.returncode == 0
 
 
 def session_running():
@@ -91,11 +99,48 @@ class Window(QWidget):
             b.setEnabled(False)
             row.addWidget(b)
         lay.addLayout(row)
+        # Google sign-in inside Android: type here, Gill(OS) types it into Android's box
+        sign = QLabel("4. Sign in to Google in Android")
+        sign.setFont(QFont("Inter", 16, QFont.DemiBold))
+        lay.addSpacing(10)
+        lay.addWidget(sign)
+        hint = QLabel("If the keyboard doesn't type in Android's sign-in screen: tap the box in Android, "
+                      "type here, then press Type. Gill(OS) types it in for you.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: #8e8e93;")
+        lay.addWidget(hint)
+        self.fields = []
+        for label, secret in (("Email or phone", False), ("Password", True)):
+            r = QHBoxLayout()
+            box = QLineEdit()
+            box.setPlaceholderText(label)
+            box.setStyleSheet("background: #2c2c2e; border-radius: 10px; padding: 10px;")
+            if secret:
+                box.setEchoMode(QLineEdit.Password)
+            btn = QPushButton("Type")
+            btn.clicked.connect(lambda _=False, b=box, s=secret: self.type_field(b, s))
+            r.addWidget(box, 1)
+            r.addWidget(btn)
+            lay.addLayout(r)
+            self.fields.append(box)
+        nxt = QPushButton("Press Next in Android")
+        nxt.clicked.connect(lambda: type_into_android(enter=True))
+        lay.addWidget(nxt)
         self.android_id = ""
         self.finder = Finder()
         self.finder.status.connect(self.status.setText)
         self.finder.found.connect(self.found)
         self.finder.start()
+
+    def type_field(self, box, secret):
+        text = box.text()
+        if not text:
+            return
+        ok = type_into_android(text)
+        if secret:
+            box.clear()  # don't keep the password around
+        self.status.setText("Typed into Android. Press Next." if ok else
+                            "Couldn't type: start Android and tap the box first.")
 
     def found(self, value):
         self.android_id = value

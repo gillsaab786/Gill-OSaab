@@ -25,6 +25,17 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gill-osaab/gosaab-android-id</annotate>
   </action>
+  <action id="org.gillosaab.android-type">
+    <description>Type into Android</description>
+    <message>Gill(OS) needs permission to type into Android</message>
+    <icon_name>gill-osaab</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/gill-osaab/gosaab-android-type</annotate>
+  </action>
   <action id="org.gillosaab.memory">
     <description>Hand back cached memory</description>
     <message>Gill(OS) needs permission to free up memory</message>
