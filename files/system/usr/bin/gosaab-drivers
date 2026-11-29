@@ -248,7 +248,13 @@ def main(argv):
         if os.geteuid() != 0:
             print("auto runs as admin at boot (gosaab-drivers.service)", file=sys.stderr)
             return 2
-        return cmd_auto("--install" in argv)
+        try:
+            return cmd_auto("--install" in argv)
+        except (OSError, subprocess.SubprocessError) as e:
+            # a full disk, a firmware service that timed out: try again next time, don't fail the boot's
+            # service (it showed as a failed unit in Problems)
+            print(f"driver check skipped this time: {e}", file=sys.stderr)
+            return 0
     if argv[0] == "history":
         print(json.dumps(drv.load_history()))
         return 0

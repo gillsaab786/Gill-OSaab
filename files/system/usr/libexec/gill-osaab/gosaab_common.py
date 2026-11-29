@@ -73,11 +73,24 @@ class Progress:
         self.path = None
         self.bus = None
         self.notify_id = None
+        self.act_id = "job-" + "".join(c if c.isalnum() else "-" for c in title.lower())[:40]
+        self.act_pct = None
+
+    def _activity(self, state, percent=None, detail=""):
+        """Also list it in the Activity panel (bottom right): what's downloading and installing"""
+        if os.geteuid() == 0 or not shutil.which("gosaab-activity"):
+            return  # (the panel is per user; admin jobs show their notification only)
+        if state == "active" and percent is not None and percent == self.act_pct:
+            return
+        self.act_pct = percent
+        subprocess.run(["gosaab-activity", "set", self.act_id, self.title, state,
+                        "-" if percent is None else str(int(percent)), detail or ""], check=False)
 
     def _call(self, path, iface, method, args):
         return self.bus.call_sync("org.kde.JobViewServer", path, iface, method, args, None, 0, 2000, None)
 
     def start(self, message=""):
+        self._activity("active", 0, message)
         try:
             import gi
             gi.require_version("Gio", "2.0")
@@ -93,6 +106,8 @@ class Progress:
         return self
 
     def update(self, percent=None, message=None):
+        if percent is not None or message:
+            self._activity("active", percent, message or "")
         if percent is not None and os.environ.get("GOSAAB_PROGRESS_STDOUT"):
             # Settings draws its own progress ring from these lines
             print(f"GOSAAB_PROGRESS {max(0, min(100, int(percent)))}", flush=True)
@@ -111,6 +126,7 @@ class Progress:
             self._fallback(message or self.title, percent)
 
     def finish(self, ok=True, message=""):
+        self._activity("done" if ok else "failed", None, message)
         if self.path:
             from gi.repository import GLib
             try:
@@ -118,7 +134,12 @@ class Progress:
                            GLib.Variant("(usa{sv})", (0 if ok else 1, "" if ok else (message or "Failed"), {})))
             except Exception:
                 pass
-        if message:
+        if self.notify_id and shutil.which("notify-send"):
+            # replace the progress card (it stayed at 90% after a failure), don't add a second one
+            subprocess.run(["notify-send", "-a", "Gill(OS)", "-r", self.notify_id, "-u",
+                            "normal" if ok else "critical", self.title, message or ("Done" if ok else "Failed")],
+                           check=False)
+        elif message:
             notify(self.title, message, "normal" if ok else "critical")
 
     def _fallback(self, body, percent):

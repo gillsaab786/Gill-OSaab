@@ -19,4 +19,7 @@ scale=$(sed -n 's/^scale=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/gill-osaab/disp
 case "$scale" in ''|auto) ;; *) export GOSAAB_SCALE="$scale" ;; esac
 # no GPU acceleration (a virtual machine, a basic display adapter): draw in software rather than not start
 ls /dev/dri/renderD* >/dev/null 2>&1 || export WLR_RENDERER_ALLOW_SOFTWARE=1
-exec gosaab-wm -s /usr/libexec/gill-osaab/gosaab-session-start
+gosaab-wm -s /usr/libexec/gill-osaab/gosaab-session-start
+rc=$?
+systemctl --user stop gill-osaab-session.target graphical-session.target 2>/dev/null
+exit $rc
