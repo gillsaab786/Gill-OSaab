@@ -2434,8 +2434,8 @@ static void bin_toplevel(struct gs_toplevel *t, int bin, bool bounce, double del
 	c->radius = CORNER_RADIUS * s0;
 	bool down = !(ty < Y + H * 0.75 && tx > X + W); /* bin off to the right: pour sideways */
 	c->g = down ? (struct gs_genie){ 0, Y, H, X, W, ty, tx, tw } : (struct gs_genie){ 1, X, W, Y, H, tx, ty, tw };
-	int n = (int)(c->g.M / 9);
-	n = n < 16 ? 16 : (n > 72 ? 72 : n);
+	int n = (int)(c->g.M / 4); /* thin bands: they stretch out along the curve */
+	n = n < 24 ? 24 : (n > 160 ? 160 : n);
 	c->pieces = calloc((size_t)n * 6, sizeof(*c->pieces));
 	struct wlr_fbox none = { 0 };
 	if (th > 0) {
