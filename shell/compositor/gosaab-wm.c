@@ -760,9 +760,10 @@ static void style_buffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *
 		struct wlr_scene_node *xn = &args->toplevel->xdg_tree->node;
 		double px = sx - buffer->node.x - xn->x, py = sy - buffer->node.y - xn->y;
 		int w = surface->current.width, h = surface->current.height;
-		if (scene_surface->clip.width > 0 && scene_surface->clip.height > 0) { /* clipped to the window */
-			w = scene_surface->clip.width;
-			h = scene_surface->clip.height;
+		if (buffer->buffer && buffer->src_box.width > 0 && buffer->src_box.height > 0 &&
+				buffer->buffer->width > 0 && buffer->buffer->height > 0) { /* clipped to the window: that part */
+			w = (int)lround(w * buffer->src_box.width / buffer->buffer->width);
+			h = (int)lround(h * buffer->src_box.height / buffer->buffer->height);
 		}
 		if (args->scale < 0.999f) {
 			wlr_scene_node_set_position(&buffer->node, (int)lround(px * args->scale - px),
