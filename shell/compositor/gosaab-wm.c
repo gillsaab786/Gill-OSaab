@@ -299,6 +299,8 @@ struct gs_server {
 	double ov_touch_x0, ov_touch_y0, ov_touch_t0, ov_touch_scroll0, ov_touch_vy;
 	double ov_touch_lasty, ov_touch_lastt;
 	struct gs_toplevel *ov_touch_card;
+	struct gs_toplevel *ov_x_pending; /* its close button just turned red; into the bin a moment later */
+	double ov_x_at;
 	struct wl_event_source *bin_timer; /* apps that didn't close after all come back */
 
 	struct wlr_output_layout *output_layout;
@@ -359,6 +361,7 @@ struct gs_toplevel {
 	struct gs_anim ov_lift_anim;  /* ...and settling back if it wasn't flicked far enough */
 	struct wlr_scene_rect *ov_bg; /* the card behind the window */
 	struct wlr_scene_tree *ov_fg; /* its close button and name */
+	struct wlr_scene_rect *ov_x;  /* the close button's circle (turns red when tapped) */
 	double vis_x, vis_y, vis_s; /* where and how big the window is drawn right now */
 	bool binned;                /* went into the bin; waiting for the app to close */
 	double binned_at;
@@ -816,6 +819,7 @@ static void apply_toplevel_visual(struct gs_toplevel *t, float scale, float alph
 
 static struct gs_slot ov_slot_now(struct gs_toplevel *t, double now);
 static void overview_set(struct gs_server *server, bool on, struct gs_toplevel *pick);
+static void ov_x_flush(struct gs_server *server);
 static void ov_chrome_place(struct gs_toplevel *t, struct gs_slot s, double o);
 static double ov_bin_lid_at(struct gs_server *server, double now);
 static void ov_bin_draw(struct gs_server *server, double lid, double alpha);
@@ -967,6 +971,12 @@ static bool tick_animations(struct gs_server *server) {
 		if (now < server->ov_bin_close_at + 400) {
 			running = true;
 		}
+	}
+	if (server->ov_x_pending) {
+		if (now >= server->ov_x_at) {
+			ov_x_flush(server);
+		}
+		running = true;
 	}
 	if (server->overview && server->ov_exit_at > 0) {
 		if (now >= server->ov_exit_at) {
@@ -1406,6 +1416,10 @@ static void ov_chrome_destroy(struct gs_toplevel *t) {
 		wlr_scene_node_destroy(&t->ov_fg->node);
 		t->ov_fg = NULL;
 	}
+	t->ov_x = NULL;
+	if (t->server->ov_x_pending == t) {
+		t->server->ov_x_pending = NULL;
+	}
 }
 
 static void ov_chrome_create(struct gs_toplevel *t) {
@@ -1420,6 +1434,7 @@ static void ov_chrome_create(struct gs_toplevel *t) {
 	struct wlr_scene_rect *x = wlr_scene_rect_create(t->ov_fg, 30, 30, (float[4]){ 0.08f * 0.82f, 0.08f * 0.82f, 0.1f * 0.82f, 0.82f });
 	wlr_scene_rect_set_corner_radii(x, corner_radii_all(15));
 	wlr_scene_node_set_position(&x->node, cw - 40, 10); /* top right of the card */
+	t->ov_x = x;
 	static const float white[4] = { 1, 1, 1, 1 };
 	struct wlr_buffer *g = gs_glyph_render(0, 22, 2.0f, white);
 	if (g) {
@@ -1572,6 +1587,8 @@ static void ov_clear_all(struct gs_server *server) {
 static void overview_set(struct gs_server *server, bool on, struct gs_toplevel *pick) {
 	if (on) {
 		menu_close(server);
+	} else if (server->overview) {
+		ov_x_flush(server); /* a close button just tapped still closes its app */
 	}
 	if (server->overview == on) {
 		return;
@@ -1631,11 +1648,24 @@ static void overview_set(struct gs_server *server, bool on, struct gs_toplevel *
 	schedule_frames(server);
 }
 
+/* The card whose close button turned red goes into the bin; the cards after it move up a place */
+static void ov_x_flush(struct gs_server *server) {
+	struct gs_toplevel *t = server->ov_x_pending;
+	if (t == NULL) {
+		return;
+	}
+	server->ov_x_pending = NULL;
+	bin_toplevel(t, 1, false, 0);
+	ov_layout(server, true);
+	ov_check_empty(server);
+}
+
 /* A click or tap in Mission Control: a close button, the bin, a card (open it) or the space around */
 static void ov_press(struct gs_server *server, double lx, double ly) {
 	if (server->ov_exit_at > 0 || server->ov_clearing) {
 		return;
 	}
+	ov_x_flush(server); /* a quick second tap: the first card goes now, the next is already in its place */
 	struct gs_toplevel *list[64];
 	int n = ov_cards(server, list);
 	double now = now_ms(), cw = server->ov_grid.card_w, ch = server->ov_grid.card_h;
@@ -1644,9 +1674,13 @@ static void ov_press(struct gs_server *server, double lx, double ly) {
 		double x = s.cx - cw / 2, y = s.cy - ch / 2;
 		if (lx >= x + cw - 52 && lx <= x + cw && ly >= y && ly <= y + 52) { /* the close button (room for a finger) */
 			wlr_log(WLR_INFO, "overview: close %s", list[i]->xdg_toplevel->app_id ? list[i]->xdg_toplevel->app_id : "?");
-			bin_toplevel(list[i], 1, false, 0);
-			ov_layout(server, true);
-			ov_check_empty(server);
+			if (list[i]->ov_x) { /* it lights up red, then the app pours into the bin */
+				wlr_scene_rect_set_color(list[i]->ov_x, (float[4]){ 1.0f, 0.23f, 0.19f, 1.0f });
+			}
+			server->ov_x_pending = list[i];
+			server->ov_x_at = now + anim_ms(140);
+			shell_ipc("shell haptic tick");
+			schedule_frames(server);
 			return;
 		}
 	}
