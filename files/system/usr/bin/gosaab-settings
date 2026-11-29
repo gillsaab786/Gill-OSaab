@@ -2846,8 +2846,8 @@ class Settings(QMainWindow):
             sw.set_quiet(self.backend.input_setting(key))
             sw.toggled.connect(lambda on, k=key: self.backend.set_input_setting(k, on))
             rows.append(Row(title, sub, sw))
-        p.section("Touchpad", rows, "Pinch to zoom works in apps. Two fingers up over the desktop or Dock: "
-                  "recent apps; down: Control Centre.")
+        p.section("Touchpad", rows, "Pinch to zoom works in apps. Two fingers scroll (quicker than 1:1). Three "
+                  "fingers up: recent apps; up or down again puts them away.")
         # touch screen: window buttons grow for fingers after a touch, then go back to Mac size
         cur = self.backend.input_value("touch_buttons", "10")
         self.touch_buttons = segmented([("5", "5 min"), ("10", "10 min"), ("20", "20 min"), ("30", "30 min"),

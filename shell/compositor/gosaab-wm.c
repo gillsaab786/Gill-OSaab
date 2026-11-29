@@ -116,6 +116,7 @@
 #define GENIE_MS 640.0  /* into the bin */
 #define BOUNCE_MS 230.0 /* the hop before it, when flicked away */
 #define OV_BIN_W 84     /* Mission Control's bin */
+#define TOUCHPAD_SCROLL 1.8 /* two-finger scrolling, faster than 1:1 */
 #define WORKSPACE_MS 360.0
 #define GEO_MS 380.0      /* zoom / split screen / restore glide */
 #define LAUNCH_MS 420.0   /* app opens out of its icon */
@@ -4288,7 +4289,7 @@ static void cursor_axis(struct wl_listener *listener, void *data) {
 			if (event->delta == 0 && finger) {
 				server->ov_overscroll = 0; /* fingers lifted */
 			} else {
-				double d = event->delta * (finger ? 1.6 : 3.0);
+				double d = event->delta * (finger ? TOUCHPAD_SCROLL * 1.3 : 3.0);
 				if (server->ov_scroll <= 0 && d < 0 && finger) {
 					server->ov_overscroll += d;
 					if (server->ov_overscroll < -160) {
@@ -4303,61 +4304,55 @@ static void cursor_axis(struct wl_listener *listener, void *data) {
 		}
 		return;
 	}
-	/* two fingers on the touchpad over the desktop, Dock or top bar (not over an app, which scrolls):
-	 * up = recent apps, down = Control Centre */
-	if (finger && vertical && !server->locked) {
-		if (event->delta == 0) {
-			server->two_acc = 0;
-			server->two_done = false;
-		} else {
-			struct gs_hit h = hit_test(server, server->cursor->x, server->cursor->y);
-			struct gs_toplevel *t = h.toplevel;
-			struct wlr_surface *surface = h.surface;
-			struct wlr_layer_surface_v1 *ls = surface ? wlr_layer_surface_v1_try_from_wlr_surface(surface) : NULL;
-			bool desk = t == NULL && (surface == NULL || (ls && (ls->current.layer <= ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM ||
-				(ls->namespace && (strncmp(ls->namespace, "gosaab-dock", 11) == 0 ||
-				strncmp(ls->namespace, "gosaab-bar", 10) == 0)))));
-			if (desk) {
-				/* natural scrolling (the default): fingers up scroll the page down, so delta > 0 */
-				bool natural = input_setting("natural_scroll", true);
-				double up = natural ? event->delta : -event->delta;
-				if (!server->two_done) {
-					server->two_acc += up;
-					if (server->two_acc > 90) {
-						server->two_done = true;
-						overview_set(server, true, NULL);
-					} else if (server->two_acc < -90) {
-						server->two_done = true;
-						shell_ipc("controlcenter toggle");
-					}
-				}
-				return;
-			}
-		}
-	}
-	wlr_seat_pointer_notify_axis(server->seat, event->time_msec, event->orientation, event->delta,
+	/* two fingers scroll quicker than libinput's 1:1 everywhere (browsers, lists, Launchpad) */
+	double delta = finger ? event->delta * TOUCHPAD_SCROLL : event->delta;
+	wlr_seat_pointer_notify_axis(server->seat, event->time_msec, event->orientation, delta,
 		event->delta_discrete, event->source, event->relative_direction);
 }
 
-/* Touchpad swipes with three or more fingers go to the app under the pointer (Gill(OS)'s own gestures
- * are two-finger: up over the desktop = recent apps, down = Control Centre; see cursor_axis) */
+/* Touchpad: three fingers up opens recent apps (or puts them away again), down puts them away.
+ * Four or more fingers go to the app under the pointer. */
+static void three_finger_swipe(struct gs_server *server, double dx, double dy) {
+	if (fabs(dy) < 60 || fabs(dy) < fabs(dx)) {
+		return;
+	}
+	wlr_log(WLR_INFO, "three-finger swipe %s: recent apps %s", dy < 0 ? "up" : "down",
+		dy < 0 && !server->overview ? "open" : "closed");
+	overview_set(server, dy < 0 ? !server->overview : false, NULL);
+}
+
 static void swipe_begin(struct wl_listener *listener, void *data) {
 	struct gs_server *server = wl_container_of(listener, server, swipe_begin);
 	struct wlr_pointer_swipe_begin_event *e = data;
 	user_activity(server);
-	wlr_pointer_gestures_v1_send_swipe_begin(server->gestures, server->seat, e->time_msec, e->fingers);
+	server->swipe_fingers = e->fingers;
+	server->swipe_dx = server->swipe_dy = 0;
+	if (e->fingers != 3) {
+		wlr_pointer_gestures_v1_send_swipe_begin(server->gestures, server->seat, e->time_msec, e->fingers);
+	}
 }
 
 static void swipe_update(struct wl_listener *listener, void *data) {
 	struct gs_server *server = wl_container_of(listener, server, swipe_update);
 	struct wlr_pointer_swipe_update_event *e = data;
-	wlr_pointer_gestures_v1_send_swipe_update(server->gestures, server->seat, e->time_msec, e->dx, e->dy);
+	server->swipe_dx += e->dx;
+	server->swipe_dy += e->dy;
+	if (server->swipe_fingers != 3) {
+		wlr_pointer_gestures_v1_send_swipe_update(server->gestures, server->seat, e->time_msec, e->dx, e->dy);
+	}
 }
 
 static void swipe_end(struct wl_listener *listener, void *data) {
 	struct gs_server *server = wl_container_of(listener, server, swipe_end);
 	struct wlr_pointer_swipe_end_event *e = data;
-	wlr_pointer_gestures_v1_send_swipe_end(server->gestures, server->seat, e->time_msec, e->cancelled);
+	if (server->swipe_fingers != 3) {
+		wlr_pointer_gestures_v1_send_swipe_end(server->gestures, server->seat, e->time_msec, e->cancelled);
+		return;
+	}
+	if (e->cancelled || server->locked) {
+		return;
+	}
+	three_finger_swipe(server, server->swipe_dx, server->swipe_dy);
 }
 
 /* Pinch (zoom) and hold go to the app under the pointer: pinch-zoom in browsers, maps, photos */
@@ -5228,6 +5223,8 @@ static int test_click_tick(void *data) {
 			int n;
 			if (strncmp(line, "overview", 8) == 0) {
 				overview_set(server, !server->overview, NULL);
+			} else if (sscanf(line, "swipe3 %lf", &y) == 1) { /* a three-finger touchpad swipe, dy */
+				three_finger_swipe(server, 0, y);
 			} else if (sscanf(line, "ws %d", &n) == 1) {
 				workspace_switch(server, n - 1);
 			} else if (sscanf(line, "movews %d", &n) == 1) {
