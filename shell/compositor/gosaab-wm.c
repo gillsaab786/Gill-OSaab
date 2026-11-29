@@ -292,6 +292,7 @@ struct gs_server {
 	double two_acc;             /* two fingers on the touchpad over the desktop: up = recent apps */
 	bool two_done;
 	struct gs_toplevel *edge_t; /* the app following a finger up from the bottom edge */
+	bool min_bounce;            /* the next minimise hops first (it was swiped away) */
 	int32_t desk_id;            /* a finger on the wallpaper: down = Control Centre */
 	bool desk_done;
 	/* a finger on Mission Control: tap, scroll the cards, or flick a card up into the bin */
@@ -2738,7 +2739,7 @@ static void genie_forget(struct gs_toplevel *t) {
 static bool minimize_genie(struct gs_toplevel *t) {
 	double cx, cy, size, mx, my;
 	trash_spot_ex(t->server, toplevel_output(t), &cx, &cy, &size, &mx, &my);
-	struct gs_closing *c = genie_start(t, mx, my - size * 0.3, size * 0.9, false, 0, false, 1);
+	struct gs_closing *c = genie_start(t, mx, my - size * 0.3, size * 0.9, t->server->min_bounce, 0, false, 1);
 	if (c == NULL) {
 		return false;
 	}
@@ -4785,7 +4786,7 @@ static void edge_action(struct gs_server *server, int kind) {
 	}
 }
 
-#define CLOSE_PULL 0.38 /* of the screen's height: let go above this and the app goes into the bin */
+#define CLOSE_PULL 0.38 /* of the screen's height: let go above this and the app is minimised into the Dock */
 
 /* The app that follows a finger up from the bottom edge: the front-most one above the finger (so either half
  * of a split screen can be swiped away, and full-screen apps too), else the one in front */
@@ -5013,9 +5014,11 @@ static void touch_release(struct gs_server *server, int32_t id, uint32_t time) {
 		if (server->edge_kind == 1 && et && !server->overview) {
 			double pull = et->swipe_pull;
 			double limit = full_area_of(server, toplevel_output(et)).height * CLOSE_PULL;
-			if (pull >= limit) { /* high enough: it hops and pours into the Dock's Trash */
-				wlr_log(WLR_INFO, "swipe up: closing %s", et->xdg_toplevel->app_id ? et->xdg_toplevel->app_id : "?");
-				bin_toplevel(et, 0, true, 0);
+			if (pull >= limit) { /* high enough: it hops and pours into the Dock, minimised (close it from recent apps) */
+				wlr_log(WLR_INFO, "swipe up: minimising %s", et->xdg_toplevel->app_id ? et->xdg_toplevel->app_id : "?");
+				server->min_bounce = true;
+				minimize_toplevel(et);
+				server->min_bounce = false;
 				et->swipe_pull = 0;
 			} else if (pull > 0) { /* drops back into place; far enough for recent apps */
 				et->swipe_from = pull;

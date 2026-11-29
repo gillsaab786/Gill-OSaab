@@ -16,6 +16,15 @@ Qt Quick via Quickshell. Runs on the Gill(OS) Core image (minimal Fedora bootc).
   workspace, so use the ci-shots branch.
 
 ## Next up (asked by Jas, do these first)
+Done 2026-11-29 (redesign, merged to main): recent apps as Safari-style cards (icon + name above, red X on
+hover/tap, next card slides into its place, flick up, scroll; "Clear all" bin with lid on the right); genie into
+the bin (genie.h, bands with source boxes) for X/Super+Q/swipe-close; minimise pours into the Dock as a window
+picture (drawn by gosaab-wm in layers.docked over the Dock's slot, app icon badge via gs_app_icon_render);
+restore and app open pour back out. Gestures: one finger up from the bottom (app follows; high = close; split
+or full-screen app above the finger), swipe down on the desktop = Control Centre, Android-style edge back,
+three-finger touchpad up = recent apps, two-finger scroll x1.8. Old three-finger touchscreen gestures removed.
+Dock Trash has a lid (opens red for windows and deleted files; shell writes its spot to gosaab-trash), Dock
+shrinks to fit any number of apps, Launchpad scrolls continuously. Next: test all of it on the GPD.
 Done 2026-11-27 (2): Mac-style traffic lights on the RIGHT (green, yellow, red; Jas's choice), macOS size,
 symbols on hover, tooltips, green = full screen (title bar reveals at the top), Alt+green/double-click = zoom,
 rest on green = layout menu (halves, quarters, thirds, fill & arrange, full screen), corner drags to
