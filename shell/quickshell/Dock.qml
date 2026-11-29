@@ -147,7 +147,7 @@ PanelWindow {
                     required property var modelData
                     // magnifies with the icons beside it (the window manager draws the picture into it)
                     property real restCentre: 0
-                    readonly property real centreNow: x + width / 2
+                    readonly property real centreNow: x + Theme.dockIcon * 1.35 / 2 // read at rest only
                     onCentreNowChanged: if (dock.magnify <= 0.001) restCentre = centreNow
                     Component.onCompleted: restCentre = centreNow
                     readonly property real reach: Theme.dockIcon * 2.4

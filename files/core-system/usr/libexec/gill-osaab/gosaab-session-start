@@ -55,6 +55,10 @@ for v in 3 4; do
   fi
 done
 gsettings set org.gnome.desktop.wm.preferences button-layout ':maximize,minimize,close' 2>/dev/null
+# Flatpak apps (Bottles, Bazaar…) can't see ~/.config/gtk-*: let them read the Mac button look too
+if command -v flatpak >/dev/null && ! flatpak override --user --show 2>/dev/null | grep -q 'xdg-config/gtk-4.0'; then
+  flatpak override --user --filesystem=xdg-config/gtk-3.0:ro --filesystem=xdg-config/gtk-4.0:ro 2>/dev/null
+fi
 /usr/libexec/gill-osaab/gosaab-kbd-light restore >/dev/null 2>&1 & # keyboard light as you left it
 # Game Mode kept failing to start and the PC fell back to the desktop: say so once
 fb="$HOME/.cache/gill-osaab/gamemode-fallback"

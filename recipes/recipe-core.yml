@@ -139,6 +139,11 @@ modules:
         - NetworkManager-openvpn
         - xdg-desktop-portal-wlr
         - xdg-desktop-portal-gtk
+        # GTK/libadwaita apps (Flatpak ones too, through the portal) take the window-button order from
+        # GSettings: without dconf and the schemas the setting never stuck and Bottles & co showed
+        # Windows-style buttons
+        - dconf
+        - gsettings-desktop-schemas
         - lxqt-policykit
         - gnome-keyring
         - grim

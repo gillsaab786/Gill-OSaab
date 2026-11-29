@@ -35,7 +35,7 @@ Item {
     // them reload every frame: the flicker).
     property real magnify: 1
     property real restCentre: 0
-    readonly property real centreNow: x + width / 2
+    readonly property real centreNow: x + Theme.dockIcon / 2 // (only read at rest, where width = dockIcon)
     onCentreNowChanged: if (magnify <= 0.001) restCentre = centreNow
     onMagnifyChanged: if (magnify <= 0.001) restCentre = centreNow
     Component.onCompleted: restCentre = centreNow
