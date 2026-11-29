@@ -12,7 +12,10 @@ PanelWindow {
     anchors.bottom: true
     // as many apps as you like: past the screen's width the whole Dock shrinks to fit, like macOS
     readonly property real fit: Math.min(1, ((modelData ? modelData.width : 1920) - 40) / Math.max(1, shelf.width))
-    implicitWidth: Math.min(modelData ? modelData.width : 1920, Math.max(400, shelf.width * fit + 160))
+    // room for the magnified icons from the start: the window doesn't resize while the pointer moves
+    // over the Dock (resizing it every frame made the Dock jump)
+    implicitWidth: Math.min(modelData ? modelData.width : 1920,
+                            Math.max(400, (restWidth + 16 + (Theme.dockMagnified - Theme.dockIcon) * 3) * fit + 160))
     implicitHeight: Theme.dockMagnified + 36
     exclusiveZone: Theme.dockIcon + 22
     exclusionMode: ExclusionMode.Normal
@@ -49,6 +52,8 @@ PanelWindow {
     property real oskAway: ShellState.oskHeight > 0 ? Theme.dockIcon + 60 : 0
     Behavior on oskAway { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
     property real mouseX: -1000 // pointer along the Dock *at rest* (see DockItem's magnification)
+    property real magnify: 0    // 0 at rest .. 1 while the pointer is over the Dock (eases in and out)
+    Behavior on magnify { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
     property real restWidth: 1
 
     Item { // where the Dock takes clicks: the shelf plus room for magnified icons
@@ -63,11 +68,13 @@ PanelWindow {
         // zoom worked "sometimes")
         HoverHandler {
             id: hover
+            // measured from the Dock's middle (which never moves), in the at-rest layout: icons growing
+            // under the pointer don't feed back into where it is
             onPointChanged: if (hovered) {
-                const x = hitArea.mapToItem(items, point.position.x, point.position.y).x
-                dock.mouseX = x / Math.max(1, items.width) * dock.restWidth
+                const wx = hitArea.mapToItem(null, point.position.x, point.position.y).x
+                dock.mouseX = dock.restWidth / 2 + (wx - dock.width / 2) / Math.max(0.1, dock.fit)
             }
-            onHoveredChanged: if (!hovered) dock.mouseX = -1000
+            onHoveredChanged: dock.magnify = hovered ? 1 : 0
         }
     }
 
@@ -83,19 +90,20 @@ PanelWindow {
         GlassRim { radius: 28 }
         // rises in on arrival; slides away while the on-screen keyboard is up (it covered the keys)
         transform: Translate { y: (1 - ShellState.intro) * (Theme.dockIcon + 40) + dock.oskAway }
-        Behavior on width { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+        // apps opening/closing: glide; magnifying: follow the icons exactly
+        Behavior on width { enabled: dock.magnify <= 0.001; NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
 
 
         Row {
             id: items
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 7 }
             spacing: 6
-            onWidthChanged: if (dock.mouseX < -999) dock.restWidth = width
+            onWidthChanged: if (dock.magnify <= 0.001) dock.restWidth = width
             Component.onCompleted: dock.restWidth = width
             DockItem { // Launchpad: every app, iPad style
                 builtinIcon: "launchpad"
                 label: "Launchpad"
-                pointerX: dock.mouseX
+                pointerX: dock.mouseX; magnify: dock.magnify
                 onActivated: ShellState.toggle("launchpad")
             }
             Repeater {
@@ -106,7 +114,7 @@ PanelWindow {
                     onMenuRequested: ShellState.openAppMenu(modelData, pinnedItem, "dock")
                     dockWindow: dock
                     windows: dock.windowsFor(modelData, "")
-                    pointerX: dock.mouseX
+                    pointerX: dock.mouseX; magnify: dock.magnify
                 }
             }
             Rectangle { // macOS-style divider before apps you opened that aren't kept in the Dock
@@ -124,7 +132,7 @@ PanelWindow {
                     appId: modelData.appId
                     dockWindow: dock
                     windows: dock.windowsFor(modelData.entry, modelData.appId)
-                    pointerX: dock.mouseX
+                    pointerX: dock.mouseX; magnify: dock.magnify
                 }
             }
             Rectangle { // macOS-style divider before Downloads and Trash
@@ -158,7 +166,7 @@ PanelWindow {
                 id: downloadsItem
                 builtinIcon: "downloads"
                 label: "Downloads"
-                pointerX: dock.mouseX
+                pointerX: dock.mouseX; magnify: dock.magnify
                 onActivated: ShellState.dockPopup = ShellState.dockPopup === "downloads" ? "" : "downloads"
                 onMenuRequested: ShellState.run("xdg-open \"$HOME/Downloads\"")
             }
@@ -166,7 +174,7 @@ PanelWindow {
                 id: trashItem
                 builtinIcon: "trash"
                 label: "Trash"
-                pointerX: dock.mouseX
+                pointerX: dock.mouseX; magnify: dock.magnify
                 trashFull: trashFolder.count > 0
                 onActivated: ShellState.run("gio open trash:/// || xdg-open trash:///")
                 onMenuRequested: ShellState.dockPopup = ShellState.dockPopup === "trash" ? "" : "trash"

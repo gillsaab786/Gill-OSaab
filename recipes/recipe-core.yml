@@ -79,6 +79,14 @@ modules:
         - pipewire-pulseaudio
         - pipewire-alsa
         - wireplumber
+        # sound cards' profiles and helpers: only *recommended* by alsa-lib/pipewire, so the image (no weak
+        # dependencies) had none of them and the GPD had no sound at all
+        - alsa-ucm
+        - alsa-utils
+        - pipewire-utils
+        - pipewire-libs
+        - wireplumber-libs
+        - rtkit
         - tuned-ppd
         - upower
         - fwupd

@@ -2758,8 +2758,12 @@ class Settings(QMainWindow):
         self.dock_zoom = segmented([("off", "Off"), ("small", "Small"), ("medium", "Medium"), ("large", "Large")],
                                    ap.get("dockMagnification", "medium"),
                                    lambda v: self.backend.set_appearance("dockMagnification", v))
+        self.dock_labels = Switch()
+        self.dock_labels.setChecked(bool(ap.get("dockLabels", False)))
+        self.dock_labels.toggled.connect(lambda on: self.backend.set_appearance("dockLabels", on))
         p.section("Dock", [Row("Magnification", "How much icons grow as the pointer moves over them.",
-                               self.dock_zoom)], "Right-click (or hold) an app in the Dock or Launchpad for Keep in "
+                               self.dock_zoom),
+                           Row("Show app names", "A name over each icon as the pointer passes.", self.dock_labels)], "Right-click (or hold) an app in the Dock or Launchpad for Keep in "
                   "Dock, Hide and App Info.")
 
         walls = [("tide", "Tide", [light, dark]), ("tide-light", "Tide Light", [light]), ("tide-dark", "Tide Dark", [dark]),
@@ -2847,7 +2851,7 @@ class Settings(QMainWindow):
             sw.toggled.connect(lambda on, k=key: self.backend.set_input_setting(k, on))
             rows.append(Row(title, sub, sw))
         p.section("Touchpad", rows, "Pinch to zoom works in apps. Two fingers scroll (quicker than 1:1). Three "
-                  "fingers up: recent apps; up or down again puts them away.")
+                  "fingers up: recent apps; up again: the home screen; down: back to the app.")
         # touch screen: window buttons grow for fingers after a touch, then go back to Mac size
         cur = self.backend.input_value("touch_buttons", "10")
         self.touch_buttons = segmented([("5", "5 min"), ("10", "10 min"), ("20", "20 min"), ("30", "30 min"),
@@ -2857,7 +2861,8 @@ class Settings(QMainWindow):
                                        "buttons grow so fingers hit them easily, then shrink back to Mac size.",
                                        self.touch_buttons)],
                   "Swipe up from the bottom edge for recent apps; keep going up and let go to minimise the app "
-                  "into the Dock. In recent apps, flick a card up to close it (it goes into the bin). Swipe down on the desktop or "
+                  "into the Dock. In recent apps, flick a card up to close it (it goes into the bin). Tap a "
+                  "title bar for full screen. Swipe down on the desktop or "
                   "from the top right for Control Centre, from the top left for notifications; from the left or "
                   "right edge to go back. The keyboard pops up when you tap a text box.")
         # on-screen keyboard: when it pops up by itself

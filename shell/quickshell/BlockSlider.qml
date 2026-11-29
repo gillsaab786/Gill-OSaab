@@ -13,7 +13,11 @@ Item {
     implicitHeight: 30
     activeFocusOnTab: true
     readonly property bool pressed: drag.pressed // a pop-up holding it stays open while you drag
-    readonly property int lit: muted ? 0 : Math.round(Math.max(0, Math.min(1, value)) * blocks)
+    // what's shown: the finger's level while dragging, else `value` as the system reports it. (Writing
+    // to `value` broke its binding, so the blocks froze while brightness and volume kept changing.)
+    property real held: -1
+    readonly property real shown: held >= 0 ? held : value
+    readonly property int lit: muted ? 0 : Math.round(Math.max(0, Math.min(1, shown)) * blocks)
 
     Row {
         id: row
@@ -41,7 +45,7 @@ Item {
         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
         width: 44
         horizontalAlignment: Text.AlignRight
-        text: bs.text !== "" ? bs.text : bs.muted ? "Off" : Math.round(Math.max(0, Math.min(1, bs.value)) * 100) + bs.suffix
+        text: bs.text !== "" ? bs.text : bs.muted ? "Off" : Math.round(Math.max(0, Math.min(1, bs.shown)) * 100) + bs.suffix
         color: Theme.text
         font { family: Theme.font; pixelSize: 13; weight: Font.DemiBold; features: { "tnum": 1 } }
     }
@@ -51,7 +55,7 @@ Item {
         property int lastLit: -1
         function set(x) {
             const v = Math.max(0, Math.min(1, x / width))
-            bs.value = v
+            bs.held = v
             if (bs.lit !== lastLit) { // a tick for every block, a firmer one at the ends
                 ShellState.haptic(bs.lit === 0 || bs.lit === bs.blocks ? "toggle" : "tick")
                 lastLit = bs.lit
@@ -60,12 +64,18 @@ Item {
         }
         onPressed: m => { bs.forceActiveFocus(); set(m.x) }
         onPositionChanged: m => { if (pressed) set(m.x) }
+        onReleased: release.restart()
+        onCanceled: release.restart()
         onWheel: w => step(w.angleDelta.y > 0 ? 1 : -1)
     }
+    // after letting go, show what the system reports again (a moment later, once it has caught up)
+    Timer { id: release; interval: 600; onTriggered: bs.held = -1 }
     function step(d) {
-        value = Math.max(0, Math.min(1, (lit + d) / blocks))
+        const v = Math.max(0, Math.min(1, (lit + d) / blocks))
+        held = v
+        release.restart()
         ShellState.haptic("tick")
-        moved(value)
+        moved(v)
     }
     Keys.onLeftPressed: step(-1)
     Keys.onRightPressed: step(1)
