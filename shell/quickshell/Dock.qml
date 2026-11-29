@@ -132,6 +132,28 @@ PanelWindow {
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 7
                 color: Theme.dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.18)
             }
+            Repeater { // minimised windows, as pictures (the window manager draws them into these slots)
+                model: dock.windows.filter(w => w.minimized)
+                Item {
+                    id: thumbSlot
+                    required property var modelData
+                    width: Math.round(Theme.dockIcon * 1.35); height: Theme.dockIcon
+                    anchors.bottom: parent.bottom
+                    property string last: ""
+                    function publish() {
+                        const a = thumbSlot.mapToItem(null, 0, 0), b = thumbSlot.mapToItem(null, width, height)
+                        const r = Qt.rect(Math.round(a.x), Math.round(a.y), Math.round(b.x - a.x), Math.round(b.y - a.y))
+                        const key = r.x + "," + r.y + "," + r.width + "," + r.height
+                        if (key !== last) { last = key; modelData.setRectangle(dock, r) }
+                    }
+                    // follow the Dock as it magnifies or grows
+                    Timer { interval: 100; running: true; repeat: true; onTriggered: thumbSlot.publish() }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: { thumbSlot.modelData.activate(); ShellState.haptic("tick") }
+                    }
+                }
+            }
             DockItem { // Downloads: click for a fan of the newest files
                 id: downloadsItem
                 builtinIcon: "downloads"
@@ -173,9 +195,11 @@ PanelWindow {
     function publishTrash() {
         if (!dock.screen) return
         const p = trashItem.mapToItem(null, trashItem.width / 2, trashItem.height / 2)
+        const m = downloadsItem.mapToItem(null, 0, downloadsItem.height / 2) // a new minimised window lands here
         const ox = dock.screen.x + (dock.screen.width - dock.width) / 2, oy = dock.screen.y + dock.screen.height - dock.height
-        ShellState.run("printf '%d %d %d' " + Math.round(ox + p.x) + " " + Math.round(oy + p.y) + " " +
-                       Math.round(Theme.dockIcon * dock.fit) + " > \"$XDG_RUNTIME_DIR/gosaab-trash\"")
+        ShellState.run("printf '%d %d %d %d %d' " + Math.round(ox + p.x) + " " + Math.round(oy + p.y) + " " +
+                       Math.round(Theme.dockIcon * dock.fit) + " " + Math.round(ox + m.x) + " " + Math.round(oy + m.y) +
+                       " > \"$XDG_RUNTIME_DIR/gosaab-trash\"")
     }
     Timer { id: trashSpot; interval: 400; onTriggered: dock.publishTrash() }
     onWidthChanged: trashSpot.restart()
