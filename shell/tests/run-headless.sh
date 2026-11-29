@@ -512,7 +512,7 @@ EOFM
   # Activity: the corner ring while apps install, and the list (what's done, downloading, waiting)
   mkdir -p "$HOME/.cache/gill-osaab"
   printf '%s' '{"title": "Setting up your apps", "items": [{"id": "flathub", "name": "Flathub app store", "state": "done", "percent": 100}, {"id": "bazaar", "name": "Bazaar (Linux apps)", "state": "active", "percent": 42, "detail": "Downloading from Flathub"}, {"id": "bottles", "name": "Bottles (Windows apps)", "state": "waiting", "percent": 0}]}' > "$HOME/.cache/gill-osaab/activity.json"
-  sleep 1.2; shot 21e-activity-ring
+  sleep 3.5; shot 21e-activity-ring
   qs -p "$SHELLDIR" ipc call shell activity; sleep 0.8; shot 21f-activity-panel
   qs -p "$SHELLDIR" ipc call shell activity; sleep 0.5
   rm -f "$HOME/.cache/gill-osaab/activity.json"

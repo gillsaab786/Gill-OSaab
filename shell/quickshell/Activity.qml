@@ -26,6 +26,7 @@ Scope {
         id: jobFile
         path: act.home + "/.cache/gill-osaab/activity.json"
         watchChanges: true
+        printErrors: false // no file = nothing going on
         onFileChanged: reload()
         onLoaded: { try { act.job = JSON.parse(text()) } catch (e) {} }
         onLoadFailed: act.job = ({ title: "", items: [] })
