@@ -426,6 +426,12 @@ EOFB
   check "one finger up from the bottom, high enough: the app goes into the Trash" "[ \$(pgrep -c -x foot) -eq 0 ] && grep -q 'swipe up: closing' \"$OUT/gosaab-wm-chrome.log\""
   echo "swipe 700 300 700 600" >>"$CLICKS"; sleep 0.6
   check "swipe down on the desktop opens Control Centre" "grep -q 'desktop swipe down: Control Centre' \"$OUT/gosaab-wm-chrome.log\""
+  # touchpad: three fingers up opens recent apps, up again puts them away
+  foot -W 70x18 -T "Three fingers" -e sh -c 'sleep 300' & sleep 1.5
+  echo "swipe3 -200" >>"$CLICKS"; sleep 1.0; shot 42h-three-finger-recents
+  echo "swipe3 -200" >>"$CLICKS"; sleep 1.0
+  check "three fingers up on the touchpad open and close recent apps" "grep -q 'three-finger swipe up: recent apps open' \"$OUT/gosaab-wm-chrome.log\" && grep -q 'three-finger swipe up: recent apps closed' \"$OUT/gosaab-wm-chrome.log\""
+  pkill -x foot 2>/dev/null; sleep 0.5
   # Several screens: wlr-randr sees the display and can change its resolution
   if command -v wlr-randr >/dev/null; then
     wlr-randr >"$OUT/wlr-randr.txt" 2>&1
