@@ -60,6 +60,7 @@ ShellRoot {
         function ping(): string { return "gill-osaab shell ok" }
         function keyboard(): void { ShellState.toggleKeyboard() }
         function osk(height: int): void { ShellState.oskHeight = height }
+        function haptic(kind: string): void { ShellState.haptic(kind) }
         function oskHeight(): int { return ShellState.oskHeight }
         function hideKeyboard(): void { ShellState.hideKeyboard() }
         function dockPopup(name: string): void { ShellState.dockPopup = name }

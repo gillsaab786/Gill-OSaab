@@ -350,6 +350,21 @@ EOF9b
     Z=($(lights 37f-snap-zone)); echo "after picking the left zone: ${Z[*]:-none}"
     check "snap layouts: clicking a zone snaps the window there (left half)" "[ \${#Z[@]} -eq 6 ] && [ \${Z[0]} -lt 960 ] && [ \${Z[0]} -gt 800 ]"
   fi
+  # Android-style back: pull a finger in from the left edge; a bulge with an arrow follows it, letting
+  # go far enough sends the app "Back"
+  echo "swipehold 2 540 150 540" >>"$CLICKS"; sleep 0.8; shot 37g-back-gesture
+  echo "lift" >>"$CLICKS"; sleep 0.8
+  python3 - "$OUT" <<'EOFB' || fail=1
+import sys
+from PIL import Image
+im = Image.open(f"{sys.argv[1]}/37g-back-gesture.png").convert("RGB")
+px = [im.getpixel((x, y)) for x in range(0, 60, 3) for y in range(460, 620, 6)]
+blue = sum(1 for p in px if p[2] > 150 and p[0] < 90)
+print("back bulge blue pixels", blue)
+print(("PASS: " if blue > 20 else "FAIL: ") + "pulling from the edge shows the back bulge (blue: far enough)")
+sys.exit(0 if blue > 20 else 1)
+EOFB
+  check "letting go sends Back to the app" "grep -q 'back gesture: Back key sent' \"$OUT/gosaab-wm.log\""
   # Split screen: drag the front window's title bar to the left edge -> left half
   shot 38-before-snap
   S=($(lights 38-before-snap)); echo "front window lights: ${S[*]:-none}"

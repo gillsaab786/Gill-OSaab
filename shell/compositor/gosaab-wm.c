@@ -47,6 +47,7 @@
 #include <scenefx/types/fx/clipped_region.h>
 #include <scenefx/types/wlr_scene.h>
 #include <wayland-server-core.h>
+#include <linux/input-event-codes.h>
 #include <wlr/backend.h>
 #include <wlr/backend/headless.h>
 #include <wlr/backend/libinput.h>
@@ -221,7 +222,9 @@ struct gs_server {
 	struct { int32_t id; double x0, y0, x, y; bool used; } fingers[10];
 	int nfingers;
 	int edge_id;                      /* finger doing an edge swipe, or -1 */
-	int edge_kind;                    /* 1 bottom, 2 top-left, 3 top-right, 4 top (full screen) */
+	int edge_kind;                    /* 1 bottom, 2 top-left, 3 top-right, 4 top (full screen), 5 left, 6 right */
+	struct wlr_scene_tree *back_tree; /* the back gesture's bulge and arrow, while a finger pulls it */
+	double back_pull;                 /* how far it's pulled (px) */
 	bool edge_done;
 	bool three_finger;                /* three fingers on the screen: switch apps / Mission Control */
 	double three_t0, three_dx, three_dy;
@@ -3644,6 +3647,15 @@ static int edge_kind_at(struct gs_server *server, double lx, double ly) {
 	if (ly >= full.y + full.height - EDGE_BAND) {
 		return 1;
 	}
+	/* left and right edges, away from the corners: Android-style "back" */
+	if (ly > full.y + full.height * 0.12 && ly < full.y + full.height * 0.88) {
+		if (lx <= full.x + EDGE_BAND) {
+			return 5;
+		}
+		if (lx >= full.x + full.width - EDGE_BAND) {
+			return 6;
+		}
+	}
 	if (ly <= full.y + EDGE_BAND - 4) {
 		if (lx < full.x + full.width * 0.3) {
 			return 2;
@@ -3657,6 +3669,56 @@ static int edge_kind_at(struct gs_server *server, double lx, double ly) {
 		}
 	}
 	return 0;
+}
+
+/* ---- back gesture: pull a finger in from the left or right edge, like Android. A glass bulge with an
+ * arrow follows the finger; let go once it's pulled far enough and the app gets "Back" (the browser's
+ * back, Settings' back, Escape-like "go back" in apps that know the Back key). */
+#define BACK_TRIGGER 90  /* px to pull before it counts */
+#define BACK_MAX 130
+
+static void back_visual(struct gs_server *server, int side, double y, double pull) {
+	if (server->back_tree) {
+		wlr_scene_node_destroy(&server->back_tree->node);
+		server->back_tree = NULL;
+	}
+	if (pull <= 4) {
+		schedule_frames(server);
+		return;
+	}
+	struct wlr_box full = full_area_of(server, output_at(server, side == 5 ? 0 : 1e6, y));
+	double k = pull > BACK_MAX ? 1.0 : pull / BACK_MAX;
+	bool ready = pull >= BACK_TRIGGER;
+	int w = (int)(14 + 40 * k), h = (int)(150 + 30 * k);
+	int x = side == 5 ? full.x - w / 2 : full.x + full.width - w / 2;
+	int yy = (int)y - h / 2;
+	server->back_tree = wlr_scene_tree_create(server->layers.overlay);
+	wlr_scene_node_set_position(&server->back_tree->node, x, yy);
+	struct wlr_scene_blur *blur = wlr_scene_blur_create(server->back_tree, w, h);
+	wlr_scene_blur_set_corner_radii(blur, corner_radii_all(w / 2));
+	float a = 0.55f + 0.35f * (float)k;
+	struct wlr_scene_rect *bg = wlr_scene_rect_create(server->back_tree, w, h,
+		ready ? (float[4]){ 0.04f * a, 0.52f * a, 1.0f * a, a } : (float[4]){ 0.12f * a, 0.12f * a, 0.15f * a, a });
+	wlr_scene_rect_set_corner_radii(bg, corner_radii_all(w / 2));
+	/* the arrow sits on the visible half of the bulge and grows as it's pulled */
+	static const float white[4] = { 1, 1, 1, 1 };
+	char font[32];
+	snprintf(font, sizeof(font), "Inter Bold %d", (int)(12 + 8 * k));
+	int ax = side == 5 ? w / 2 + (int)(4 * k) : (int)(4 - 4 * k);
+	menu_text(server->back_tree, side == 5 ? "\u2039" : "\u203a", font, white, ax + 2, h / 2 - (int)(12 + 6 * k));
+	schedule_frames(server);
+}
+
+static void send_back(struct gs_server *server) {
+	struct wlr_keyboard *kb = wlr_seat_get_keyboard(server->seat);
+	if (kb == NULL || server->seat->keyboard_state.focused_surface == NULL) {
+		return;
+	}
+	uint32_t t = (uint32_t)now_ms();
+	wlr_log(WLR_INFO, "back gesture: Back key sent to the focused app");
+	wlr_seat_keyboard_notify_key(server->seat, t, KEY_BACK, WL_KEYBOARD_KEY_STATE_PRESSED);
+	wlr_seat_keyboard_notify_key(server->seat, t + 1, KEY_BACK, WL_KEYBOARD_KEY_STATE_RELEASED);
+	shell_ipc("shell haptic tick");
 }
 
 static void edge_action(struct gs_server *server, int kind) {
@@ -3766,6 +3828,22 @@ static void touch_move(struct gs_server *server, int32_t id, uint32_t time, doub
 	if (server->three_finger) {
 		return;
 	}
+	if (id == server->edge_id && (server->edge_kind == 5 || server->edge_kind == 6)) {
+		if (fi >= 0) {
+			double dx = lx - server->fingers[fi].x0;
+			double pull = server->edge_kind == 5 ? dx : -dx;
+			bool was = server->back_pull >= BACK_TRIGGER;
+			server->back_pull = pull < 0 ? 0 : pull;
+			if (server->back_pull > 6) {
+				server->edge_done = true; /* a pull, not a tap */
+			}
+			if (was != (server->back_pull >= BACK_TRIGGER) && server->back_pull >= BACK_TRIGGER) {
+				shell_ipc("shell haptic tick"); /* far enough: let go to go back */
+			}
+			back_visual(server, server->edge_kind, ly, server->back_pull);
+		}
+		return;
+	}
 	if (id == server->edge_id) {
 		if (!server->edge_done && fi >= 0) {
 			double dy = ly - server->fingers[fi].y0;
@@ -3807,6 +3885,14 @@ static void touch_release(struct gs_server *server, int32_t id, uint32_t time) {
 	}
 	if (id == server->edge_id) {
 		server->edge_id = -1;
+		if (server->edge_kind == 5 || server->edge_kind == 6) {
+			bool go = server->back_pull >= BACK_TRIGGER;
+			server->back_pull = 0;
+			back_visual(server, server->edge_kind, 0, 0);
+			if (go) {
+				send_back(server);
+			}
+		}
 		if (!server->edge_done && fi >= 0) { /* it was just a tap near the edge: give it to whatever is there */
 			touch_press_normal(server, id, time, server->fingers[fi].x0, server->fingers[fi].y0);
 			touch_release_normal(server, id, time);
@@ -4237,6 +4323,13 @@ static int test_click_tick(void *data) {
 				for (int i = 1; i <= 10; i++) {
 					touch_move(server, 8, 0, x + (x2 - x) * i / 10, y + (y2 - y) * i / 10);
 				}
+				touch_release(server, 8, 0);
+			} else if (sscanf(line, "swipehold %lf %lf %lf %lf", &x, &y, &x2, &y2) == 4) { /* ...and keep it down */
+				touch_press(server, 8, 0, x, y);
+				for (int i = 1; i <= 10; i++) {
+					touch_move(server, 8, 0, x + (x2 - x) * i / 10, y + (y2 - y) * i / 10);
+				}
+			} else if (strncmp(line, "lift", 4) == 0) {
 				touch_release(server, 8, 0);
 			} else if (sscanf(line, "tap %lf %lf", &x, &y) == 2) { /* a finger tap on the touchscreen */
 				touch_press(server, 7, 0, x, y);

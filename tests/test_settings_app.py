@@ -530,6 +530,23 @@ class NewPages(unittest.TestCase):
         self.assertEqual(texts, ["✓  Home", "Cafe"])
         self.assertEqual([r.title_text for r in w.bt_holder.findChildren(self.gs.Row)], ["Pods"])
 
+    def test_back_button_and_history(self):
+        w = self.gs.Settings(FakeBackend())
+        w.show()
+        first = w.stack.currentIndex()
+        self.assertFalse(w.pages[first].back.isVisibleTo(w))  # nothing to go back to yet
+        w.go_to("Game Mode")
+        w.go_to("About")
+        about = w.pages[w.stack.currentIndex()]
+        self.assertTrue(about.back.isVisibleTo(w))
+        about.back.click()
+        self.assertEqual(w.pages[w.stack.currentIndex()].title, "Game Mode")
+        from PySide6.QtGui import QKeyEvent
+        w.keyPressEvent(QKeyEvent(self.gs.QEvent.KeyPress, self.gs.Qt.Key_Back, self.gs.Qt.NoModifier))
+        self.assertEqual(w.stack.currentIndex(), first)  # the Back key (edge swipe) goes back too
+        self.assertFalse(w.go_back())
+        w.close()
+
     def test_control_centre_opens_the_right_page(self):
         w = self.gs.Settings(FakeBackend())
         for want, title in [("wifi", "Wi-Fi & Bluetooth"), ("bluetooth", "Wi-Fi & Bluetooth"), ("game", "Game Mode"),
