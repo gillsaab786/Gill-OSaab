@@ -108,6 +108,7 @@ Singleton {
     readonly property int radius: 22
     readonly property int barHeight: 38
     readonly property int dockIcon: 60
+    readonly property bool dockLabels: setting("dockLabels", false) // app names over Dock icons on hover
     readonly property int dockMagnified: Math.round(dockIcon * dockZoom)
 
     // An icon path that exists, trying each name in turn ("" if none do)

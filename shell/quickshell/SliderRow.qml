@@ -18,6 +18,6 @@ Item {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: 30
         value: row.value
-        onMoved: v => { row.value = v; row.moved(v) }
+        onMoved: v => row.moved(v) // (writing row.value would cut it off from the real level)
     }
 }

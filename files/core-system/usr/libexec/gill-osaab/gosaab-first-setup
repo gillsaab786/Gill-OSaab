@@ -14,21 +14,49 @@ id=0
 progress() { # percent, title, text
   id=$(notify-send --print-id ${id:+--replace-id "$id"} -a "Gill(OS)" -i system-software-install \
        -h "int:value:$1" "$2" "$3" 2>/dev/null || echo "$id")
+  gosaab-activity title "$2" 2>/dev/null
+}
+# each part, for the Activity panel (bottom right: what's done, what's downloading, what's next)
+item() { gosaab-activity set "$@" 2>/dev/null || true; } # id name state [percent] [detail]
+# a Flatpak install with its real progress (flatpak shows it only on a terminal, so give it one)
+flatpak_install() { # id name app
+  item "$1" "$2" active 0 "Downloading from Flathub"
+  if command -v script >/dev/null; then
+    script -qfec "flatpak install --user --noninteractive -y flathub $3" /dev/null 2>/dev/null |
+      stdbuf -oL tr '\r' '\n' | grep --line-buffered -o '[0-9]\{1,3\}%' | {
+        last=""
+        while IFS=% read -r pct; do
+          [ "$pct" = "$last" ] || item "$1" "$2" active "$pct"
+          last=$pct
+        done
+      }
+  else
+    flatpak install --user --noninteractive -y flathub "$3" >/dev/null 2>&1
+  fi
+  if flatpak info --user "$3" >/dev/null 2>&1; then item "$1" "$2" done; else item "$1" "$2" failed - "Will try again next sign-in"; fi
 }
 # wait for the internet (up to 10 min)
 for _ in $(seq 1 120); do nm-online -q -t 5 2>/dev/null && break; sleep 5; done
 nm-online -q -t 5 2>/dev/null || exit 0
+gosaab-activity clear 2>/dev/null
+item flathub "Flathub app store" waiting
+item bazaar "Bazaar (Linux apps)" waiting
+item bottles "Bottles (Windows apps)" waiting
+item proton "GE-Proton (games)" waiting
 
 progress 5 "Setting up your apps" "Adding the Flathub app store"
+item flathub "Flathub app store" active
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
+item flathub "Flathub app store" done
 
 progress 10 "Setting up your apps" "Installing Bazaar, the Linux app store (Flathub)"
-flatpak install --user --noninteractive -y flathub io.github.kolunmi.Bazaar >/dev/null 2>&1 || true
+flatpak_install bazaar "Bazaar (Linux apps)" io.github.kolunmi.Bazaar
 progress 20 "Setting up your apps" "Installing Bottles (Windows app installers)"
-flatpak install --user --noninteractive -y flathub com.usebottles.bottles >/dev/null 2>&1 || true
+flatpak_install bottles "Bottles (Windows apps)" com.usebottles.bottles
 
 progress 25 "Setting up your games" "Installing GE-Proton (DLSS 4 / FSR 4 / XeSS upgrades for Windows games)"
-gosaab-fps install-proton >/dev/null 2>&1 || true
+item proton "GE-Proton (games)" active - "Downloading"
+if gosaab-fps install-proton >/dev/null 2>&1; then item proton "GE-Proton (games)" done; else item proton "GE-Proton (games)" failed; fi
 
 # encrypted drive without a start-up PIN or recovery key: open the place to add them
 if gosaab-encryption status 2>/dev/null | grep -q '"encrypted": true' && \
@@ -39,14 +67,24 @@ fi
 android=$(sed -n 's/^android=//p' /etc/gill-osaab/features.conf 2>/dev/null)
 if [ "${android:-on}" = on ] && ! waydroid status 2>/dev/null | grep -qi "initialized: *yes\|Session:.*RUNNING\|Container:"; then
   progress 30 "Setting up Android" "Downloading Android with Google Play (about 1 GB)"
+  item android "Android with Google Play" active 5 "Downloading (about 1 GB)"
   pkexec /usr/bin/gosaab-android-setup --auto 2>&1 | while IFS= read -r line; do
     case "$line" in
-      *"1/4"*) progress 35 "Setting up Android" "Downloading Android with Google Play" ;;
-      *"2/4"*) progress 75 "Setting up Android" "Giving each Android app its own window" ;;
-      *"3/4"*) progress 85 "Setting up Android" "Adding support for phone-only (ARM) apps" ;;
-      *"4/4"*) progress 98 "Setting up Android" "Almost done" ;;
+      *"1/4"*) progress 35 "Setting up Android" "Downloading Android with Google Play"
+               item android "Android with Google Play" active 35 "Downloading (about 1 GB)" ;;
+      *"2/4"*) progress 75 "Setting up Android" "Giving each Android app its own window"
+               item android "Android with Google Play" active 75 "Giving each app its own window" ;;
+      *"3/4"*) progress 85 "Setting up Android" "Adding support for phone-only (ARM) apps"
+               item android "Android with Google Play" active 85 "Phone-only (ARM) app support" ;;
+      *"4/4"*) progress 98 "Setting up Android" "Almost done"
+               item android "Android with Google Play" active 98 "Almost done" ;;
     esac
   done
+  if waydroid status 2>/dev/null | grep -qi "initialized: *yes\|Container:"; then
+    item android "Android with Google Play" done
+  else
+    item android "Android with Google Play" failed - "Open Settings > Apps to try again"
+  fi
 fi
 progress 100 "Your apps are ready" "Play Store (Android), Bazaar (Linux apps), Bottles (Windows apps), Brave, VLC, Steam and GE-Proton are set up."
 touch "$DONE"

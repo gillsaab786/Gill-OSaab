@@ -18,7 +18,7 @@ from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QP
 from PySide6.QtWidgets import (QAbstractButton, QProgressBar, QApplication, QButtonGroup, QComboBox, QFrame, QSlider,  # noqa: E402
                                QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSpinBox,
-                               QStackedWidget, QVBoxLayout, QWidget)
+                               QStackedWidget, QVBoxLayout, QWidget, QDialog)
 
 DEFAULT_ACCENT = "#0a84ff"  # same as the desktop's (Theme.qml)
 ACCENT = QColor(DEFAULT_ACCENT)
@@ -1426,6 +1426,308 @@ PAGES = [
 ]
 
 
+class EnrollArt(QWidget):
+    """The picture in Face and Fingerprint setup, iOS style: a fingerprint whose ridges light up red as the
+    reader learns it, or a ring of ticks that turn green around a face as the camera learns it."""
+
+    def __init__(self, kind, parent=None):
+        super().__init__(parent)
+        self.kind = kind
+        self.shown = 0.0       # drawn progress, eased towards target
+        self.target = 0.0
+        self.state = "idle"    # idle, scanning, done, error
+        self.phase = 0.0       # for the scanning shimmer
+        self.setFixedSize(240, 240)
+        from PySide6.QtCore import QTimer
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._tick)
+        self.timer.start(16)
+
+    def set_progress(self, value, state=None):
+        self.target = max(0.0, min(1.0, value))
+        if state:
+            self.state = state
+
+    def _tick(self):
+        self.shown += (self.target - self.shown) * 0.12
+        self.phase = (self.phase + 0.02) % 1.0
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c = self.rect().center()
+        if self.kind == "finger":
+            self._finger(p, c)
+        else:
+            self._face(p, c)
+        if self.state == "done":
+            pen = QPen(QColor("#30d158"), 9)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            p.setPen(pen)
+            path = QPainterPath()
+            path.moveTo(c.x() - 34, c.y() + 4)
+            path.lineTo(c.x() - 8, c.y() + 30)
+            path.lineTo(c.x() + 40, c.y() - 26)
+            if self.kind == "finger":
+                p.setBrush(QColor(20, 21, 27, 200))
+                p.setPen(Qt.NoPen)
+                p.drawEllipse(c, 62, 62)
+                p.setPen(pen)
+                p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
+
+    def _finger(self, p, c):
+        ridges = 11
+        lit = self.shown * ridges
+        for i in range(ridges):
+            w, h = 26 + i * 15, 34 + i * 17
+            rect = QRectF(c.x() - w / 2, c.y() - h / 2 + 26, w, h)
+            on = max(0.0, min(1.0, lit - i))
+            grey, red = QColor(88, 92, 104), QColor("#ff375f")
+            col = QColor(int(grey.red() + (red.red() - grey.red()) * on),
+                         int(grey.green() + (red.green() - grey.green()) * on),
+                         int(grey.blue() + (red.blue() - grey.blue()) * on))
+            if self.state == "error":
+                col = QColor(88, 92, 104)
+            pen = QPen(col, 5)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            # an arch over the top, its sides running down; a gap in some ridges, like a real print
+            start = 200 - (i % 3) * 6
+            span = 220 - (i % 3) * 12 - (46 if i % 5 == 2 else 0)
+            p.drawArc(rect, int(start * 16), int(-span * 16))
+            if i > 1:
+                p.drawLine(int(rect.left() + 1), int(rect.center().y()), int(rect.left() + 3 + (i % 2) * 3),
+                           int(rect.center().y() + h * 0.28))
+                p.drawLine(int(rect.right() - 1), int(rect.center().y()), int(rect.right() - 3 - (i % 3) * 2),
+                           int(rect.center().y() + h * 0.24))
+
+    def _face(self, p, c):
+        ticks, r0, r1 = 72, 104, 118
+        lit = self.shown * ticks
+        import math
+        for i in range(ticks):
+            a = math.radians(i * 360 / ticks - 90)
+            on = max(0.0, min(1.0, lit - i))
+            if self.state == "scanning" and on <= 0:
+                glow = max(0.0, 1 - abs(((i / ticks) - self.phase + 1) % 1 - 0.5) * 6)
+                col = QColor(140, 145, 160, int(110 + 120 * glow))
+            else:
+                col = QColor("#30d158") if on > 0.5 else QColor(88, 92, 104)
+            if self.state == "error":
+                col = QColor(88, 92, 104)
+            pen = QPen(col, 4)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.drawLine(int(c.x() + math.cos(a) * r0), int(c.y() + math.sin(a) * r0),
+                       int(c.x() + math.cos(a) * r1), int(c.y() + math.sin(a) * r1))
+        if self.state != "done":  # a simple face in the middle
+            pen = QPen(QColor(255, 255, 255, 150), 5)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawLine(int(c.x() - 30), int(c.y() - 26), int(c.x() - 30), int(c.y() - 12))
+            p.drawLine(int(c.x() + 30), int(c.y() - 26), int(c.x() + 30), int(c.y() - 12))
+            p.drawLine(int(c.x() + 2), int(c.y() - 20), int(c.x() - 6), int(c.y() + 8))
+            p.drawLine(int(c.x() - 6), int(c.y() + 8), int(c.x() + 2), int(c.y() + 8))
+            p.drawArc(QRectF(c.x() - 30, c.y() + 4, 60, 34), 200 * 16, 140 * 16)
+
+
+class EnrollDialog(QDialog):
+    """Face or Fingerprint setup in a few friendly steps (no terminal): what to do, a live picture of the
+    progress, and Done. Runs `gosaab-face add NAME` / `gosaab-fingerprint add` (they ask for your password
+    with the usual prompt) and follows what they print."""
+
+    FINGER_TIPS = {
+        "enroll-retry-scan": "Try again: rest your finger flat on the sensor.",
+        "enroll-swipe-too-short": "A little longer: keep your finger there a moment.",
+        "enroll-finger-not-centered": "Move your finger to the middle of the sensor.",
+        "enroll-remove-and-retry": "Lift your finger, then rest it again.",
+    }
+
+    def __init__(self, kind, name="", parent=None):
+        super().__init__(parent)
+        self.kind = kind
+        self.name = name
+        self.child = None
+        self.fd = None
+        self.buf = b""
+        self.passed = 0
+        self.stages = 10
+        self.ok = False
+        self.setWindowTitle("Face Unlock" if kind == "face" else "Fingerprint")
+        self.setFixedSize(440, 600)
+        self.setStyleSheet("QDialog { background: #16171d; } QLabel { color: white; }"
+                           "QLabel#title { font-size: 21pt; font-weight: 700; }"
+                           "QLabel#msg { font-size: 12pt; color: #c9cbd3; }")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(34, 34, 34, 26)
+        lay.setSpacing(14)
+        self.art = EnrollArt("face" if kind == "face" else "finger")
+        lay.addWidget(self.art, 0, Qt.AlignHCenter)
+        lay.addSpacing(8)
+        self.title = QLabel()
+        self.title.setObjectName("title")
+        self.title.setAlignment(Qt.AlignCenter)
+        self.msg = QLabel()
+        self.msg.setObjectName("msg")
+        self.msg.setWordWrap(True)
+        self.msg.setAlignment(Qt.AlignCenter)
+        lay.addWidget(self.title)
+        lay.addWidget(self.msg)
+        lay.addStretch(1)
+        self.go = QPushButton()
+        self.go.setObjectName("primary")
+        self.go.setMinimumHeight(44)
+        self.go.clicked.connect(self.next_step)
+        self.cancel = QPushButton("Cancel")
+        self.cancel.setObjectName("pill")
+        self.cancel.clicked.connect(self.reject)
+        lay.addWidget(self.go)
+        lay.addWidget(self.cancel)
+        self.step = "intro"
+        if kind == "face":
+            self.say("How to Set Up Face Unlock",
+                     "Sit in front of the camera with your face in good light. You'll be asked for your "
+                     "password, then look straight at the camera for a few seconds.", "Get Started")
+        else:
+            self.say("Set Up Fingerprint",
+                     "Rest your finger on the sensor (in the power button) and lift it after each buzz. "
+                     "You'll be asked for your password first.", "Get Started")
+        from PySide6.QtCore import QTimer
+        self.poll = QTimer(self)
+        self.poll.timeout.connect(self.read_child)
+
+    def say(self, title, msg, button=None):
+        self.title.setText(title)
+        self.msg.setText(msg)
+        if button:
+            self.go.setText(button)
+            self.go.show()
+        else:
+            self.go.hide()
+
+    def next_step(self):
+        if self.step in ("intro", "error"):
+            self.start()
+        elif self.step == "done":
+            self.accept()
+
+    def stages_of_reader(self):
+        try:
+            out = subprocess.run(["gdbus", "call", "--system", "--dest", "net.reactivated.Fprint", "--object-path",
+                                  "/net/reactivated/Fprint/Device/0", "--method",
+                                  "org.freedesktop.DBus.Properties.Get", "net.reactivated.Fprint.Device",
+                                  "num-enroll-stages"], capture_output=True, text=True, timeout=3).stdout
+            n = int("".join(ch for ch in out if ch.isdigit()) or 0)
+            return n if 2 <= n <= 40 else 10
+        except Exception:
+            return 10
+
+    def start(self):
+        import pty
+        self.step = "scanning"
+        self.passed = 0
+        self.buf = b""
+        if self.kind == "face":
+            argv = ["gosaab-face", "add", self.name or "Person"]
+            self.say("Look at the Camera", "Keep your face in the circle and look straight at the screen.")
+        else:
+            self.stages = self.stages_of_reader()
+            argv = ["gosaab-fingerprint", "add"]
+            self.say("Touch the Sensor", "Rest your finger on the sensor, lift it when it buzzes, and repeat.")
+        self.art.set_progress(0, "scanning")
+        self.cancel.setText("Cancel")
+        pid, fd = pty.fork()  # a terminal of its own, so the tools print each step as it happens
+        if pid == 0:
+            try:
+                os.execvp(argv[0], argv)
+            finally:
+                os._exit(127)
+        self.child, self.fd = pid, fd
+        import fcntl
+        fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) | os.O_NONBLOCK)
+        self.started = time.time()
+        self.poll.start(50)
+
+    def read_child(self):
+        try:
+            data = os.read(self.fd, 4096)
+            if data:
+                self.buf += data
+        except BlockingIOError:
+            pass
+        except OSError:
+            pass
+        *lines, self.buf = self.buf.split(b"\n")
+        for raw in lines:
+            self.line(raw.decode("utf-8", "replace").strip())
+        if self.kind == "face" and self.step == "scanning" and self.art.target < 0.9:
+            # the camera learns for a few seconds: the ring fills while it does
+            self.art.set_progress(min(0.9, (time.time() - self.started - 1.0) / 5.0))
+        try:
+            pid, status = os.waitpid(self.child, os.WNOHANG)
+        except ChildProcessError:
+            pid, status = self.child, 0
+        if pid == self.child:
+            self.poll.stop()
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.finished_with(os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_exitcode") else status)
+
+    def line(self, text):
+        low = text.lower()
+        if self.kind == "finger":
+            if "enroll-stage-passed" in low:
+                self.passed += 1
+                self.art.set_progress(self.passed / max(1, self.stages))
+                if self.passed == max(1, self.stages // 2):
+                    self.say("Adjust Your Grip", "Now rest the edges of your fingertip on the sensor.")
+                else:
+                    self.msg.setText("Lift your finger, then rest it again.")
+            for key, tip in self.FINGER_TIPS.items():
+                if key in low:
+                    self.msg.setText(tip)
+            if "enroll-completed" in low:
+                self.art.set_progress(1.0)
+        else:
+            if "no face" in low or "not detected" in low:
+                self.msg.setText("Can't see a face: move closer and look straight at the camera.")
+            if "scan complete" in low or "added a new model" in low:
+                self.art.set_progress(1.0)
+
+    def finished_with(self, rc):
+        if rc == 0:
+            self.ok = True
+            self.step = "done"
+            self.art.set_progress(1.0, "done")
+            if self.kind == "face":
+                self.say("Face Unlock Is Set Up", "Look at the screen to unlock it.", "Done")
+            else:
+                self.say("Touch ID-style Unlock Is Ready", "Your fingerprint now unlocks the screen and approves "
+                         "admin prompts. Your password always works too.", "Done")
+            self.cancel.hide()
+        else:
+            self.step = "error"
+            self.art.set_progress(0.0, "error")
+            why = "The password prompt was closed." if rc in (126, 127) else "It didn't finish."
+            self.say("Not Set Up", why + " Try again when you're ready.", "Try Again")
+            self.cancel.setText("Close")
+
+    def reject(self):
+        if self.child and self.poll.isActive():
+            try:
+                os.kill(self.child, 15)
+            except OSError:
+                pass
+            self.poll.stop()
+        super().reject()
+
+
 class Settings(QMainWindow):
     changed = Signal(str, str, str)
 
@@ -2540,7 +2842,7 @@ class Settings(QMainWindow):
         for f in faces:
             rm = QPushButton("Remove")
             rm.setObjectName("pill")
-            rm.clicked.connect(self.terminal("Face unlock", f"gosaab-face remove {int(f['id'])}"))
+            rm.clicked.connect(lambda _=False, i=int(f['id']): self.backend.run(["gosaab-face", "remove", str(i)], wait=False))
             rows.append(Row(str(f.get("name", "Face")), "Can unlock this PC.", rm))
         add = QPushButton("Add a face…" if faces else "Set up…")
         add.setObjectName("pill" if faces else "primary")
@@ -2560,7 +2862,7 @@ class Settings(QMainWindow):
         if face.get("enabled") and faces:
             off = QPushButton("Turn off and forget all faces")
             off.setObjectName("pill")
-            off.clicked.connect(self.terminal("Face unlock", "gosaab-face remove"))
+            off.clicked.connect(lambda: self.backend.run(["gosaab-face", "remove"], wait=False))
             rows.append(Row("Face unlock is on", "", off))
         p.section("Face unlock", rows)
 
@@ -2590,7 +2892,7 @@ class Settings(QMainWindow):
         add = QPushButton("Add a finger…" if fingers else "Set up…")
         add.setObjectName("pill" if fingers else "primary")
         add.setEnabled(len(fingers) < 10)
-        add.clicked.connect(self.terminal("Fingerprint", "gosaab-fingerprint add"))
+        add.clicked.connect(lambda: self.enroll("finger"))
         note = " This reader uses a community driver that is still experimental." if fp.get("experimental") else ""
         rows = [Row("Unlock with your fingerprint", f"Reader: {fp.get('reader')}. Unlocks the lock screen and "
                     "approves admin prompts, like Touch ID. Your password always works too." + note, add)]
@@ -2598,16 +2900,22 @@ class Settings(QMainWindow):
             names = ", ".join(f.replace("-", " ") for f in fingers)
             off = QPushButton("Turn off and forget fingers")
             off.setObjectName("pill")
-            off.clicked.connect(self.terminal("Fingerprint", "gosaab-fingerprint remove"))
+            off.clicked.connect(lambda: self.backend.run(["gosaab-fingerprint", "remove"], wait=False))
             rows.append(Row(f"{len(fingers)} finger{'s' if len(fingers) != 1 else ''} added", names, off))
         p.section("Fingerprint", rows)
 
     def add_face(self):
         from PySide6.QtWidgets import QInputDialog
-        import shlex
         name, ok = QInputDialog.getText(self, "Add a face", "Whose face is it? (e.g. Jas, Mum)")
         if ok:
-            self.terminal("Face unlock", "gosaab-face add " + shlex.quote(name.strip()[:24] or "Person"))()
+            self.enroll("face", name.strip()[:24] or "Person")
+
+    def enroll(self, kind, name=""):
+        """iOS-style setup for a face or a finger (no terminal)"""
+        dlg = EnrollDialog(kind, name, self)
+        if dlg.exec() and dlg.ok:
+            self.toast("Face unlock is set up." if kind == "face" else "Fingerprint is set up.") \
+                if hasattr(self, "toast") else None
 
     def secureboot_section(self, p, sb, enc):
         if not sb.get("supported"):
@@ -2758,8 +3066,12 @@ class Settings(QMainWindow):
         self.dock_zoom = segmented([("off", "Off"), ("small", "Small"), ("medium", "Medium"), ("large", "Large")],
                                    ap.get("dockMagnification", "medium"),
                                    lambda v: self.backend.set_appearance("dockMagnification", v))
+        self.dock_labels = Switch()
+        self.dock_labels.setChecked(bool(ap.get("dockLabels", False)))
+        self.dock_labels.toggled.connect(lambda on: self.backend.set_appearance("dockLabels", on))
         p.section("Dock", [Row("Magnification", "How much icons grow as the pointer moves over them.",
-                               self.dock_zoom)], "Right-click (or hold) an app in the Dock or Launchpad for Keep in "
+                               self.dock_zoom),
+                           Row("Show app names", "A name over each icon as the pointer passes.", self.dock_labels)], "Right-click (or hold) an app in the Dock or Launchpad for Keep in "
                   "Dock, Hide and App Info.")
 
         walls = [("tide", "Tide", [light, dark]), ("tide-light", "Tide Light", [light]), ("tide-dark", "Tide Dark", [dark]),
@@ -2847,7 +3159,7 @@ class Settings(QMainWindow):
             sw.toggled.connect(lambda on, k=key: self.backend.set_input_setting(k, on))
             rows.append(Row(title, sub, sw))
         p.section("Touchpad", rows, "Pinch to zoom works in apps. Two fingers scroll (quicker than 1:1). Three "
-                  "fingers up: recent apps; up or down again puts them away.")
+                  "fingers up: recent apps; up again: the home screen; down: back to the app.")
         # touch screen: window buttons grow for fingers after a touch, then go back to Mac size
         cur = self.backend.input_value("touch_buttons", "10")
         self.touch_buttons = segmented([("5", "5 min"), ("10", "10 min"), ("20", "20 min"), ("30", "30 min"),
@@ -2857,7 +3169,8 @@ class Settings(QMainWindow):
                                        "buttons grow so fingers hit them easily, then shrink back to Mac size.",
                                        self.touch_buttons)],
                   "Swipe up from the bottom edge for recent apps; keep going up and let go to minimise the app "
-                  "into the Dock. In recent apps, flick a card up to close it (it goes into the bin). Swipe down on the desktop or "
+                  "into the Dock. In recent apps, flick a card up to close it (it goes into the bin). Tap a "
+                  "title bar for full screen. Swipe down on the desktop or "
                   "from the top right for Control Centre, from the top left for notifications; from the left or "
                   "right edge to go back. The keyboard pops up when you tap a text box.")
         # on-screen keyboard: when it pops up by itself

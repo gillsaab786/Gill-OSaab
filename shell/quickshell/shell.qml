@@ -37,6 +37,7 @@ ShellRoot {
 
     SystemMenu {}
     ControlCenter {}
+    Activity {}
     Notifications {}
     Spotlight {}
     Launchpad {}
@@ -64,6 +65,7 @@ ShellRoot {
         function oskHeight(): int { return ShellState.oskHeight }
         function hideKeyboard(): void { ShellState.hideKeyboard() }
         function trashGulp(ms: int): void { ShellState.trashGulp(ms) }
+        function activity(): void { ShellState.toggle("activity") }
         function dockPopup(name: string): void { ShellState.dockPopup = name }
         function hideApp(id: string, hide: bool): void { Theme.setHidden(id, hide) }
         function amoled(on: bool): void { Theme.set("amoled", on) }

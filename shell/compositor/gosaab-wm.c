@@ -114,9 +114,9 @@
 #define MINIMIZE_MS 380.0
 #define OVERVIEW_MS 340.0
 #define GENIE_MS 640.0  /* into the bin */
-#define BOUNCE_MS 230.0 /* the hop before it, when flicked away */
+#define BOUNCE_MS 320.0 /* the hop before it, when flicked away */
 #define OV_BIN_W 84     /* Mission Control's bin */
-#define TOUCHPAD_SCROLL 1.8 /* two-finger scrolling, faster than 1:1 */
+#define TOUCHPAD_SCROLL 1.4 /* two-finger scrolling, faster than 1:1 */
 #define WORKSPACE_MS 360.0
 #define GEO_MS 380.0      /* zoom / split screen / restore glide */
 #define LAUNCH_MS 420.0   /* app opens out of its icon */
@@ -235,6 +235,8 @@ struct gs_server {
 	double three_t0, three_dx, three_dy;
 	int three_n;
 	bool pressing_touch;              /* press_at() is handling a finger, not the mouse */
+	struct gs_toplevel *title_tap;    /* a finger down on a title bar: a tap there = full screen */
+	double title_tap_x, title_tap_y, title_tap_at;
 	bool pull_pending;                /* title-bar drag on a zoomed/split window: not pulled out yet */
 	double pull_x, pull_y;
 
@@ -366,7 +368,8 @@ struct gs_toplevel {
 	struct wlr_scene_rect *ov_x;  /* the close button's circle (turns red when tapped) */
 	double vis_x, vis_y, vis_s; /* where and how big the window is drawn right now */
 	bool binned;                /* went into the bin; waiting for the app to close */
-	bool genie_hidden;          /* opening/restoring: hidden while its genie pours out of the Dock */
+	bool genie_hidden;
+	bool fs_by_app;             /* the app asked for full screen itself (it handles Escape then) */          /* opening/restoring: hidden while its genie pours out of the Dock */
 	struct wlr_box genie_from;  /* opening: the icon it pours out of, once the app has drawn */
 	bool genie_open_pending;
 	double genie_pending_at;
@@ -751,6 +754,28 @@ static void style_buffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *
 	struct wlr_surface *surface = scene_surface->surface;
 	wlr_scene_buffer_set_opacity(buffer, args->alpha);
 	struct wlr_xdg_surface *xdg = wlr_xdg_surface_try_from_wlr_surface(surface);
+	if (wlr_subsurface_try_from_wlr_surface(surface) != NULL) {
+		/* Apps that draw in subsurfaces (web views, video, some toolkits) must shrink with the window too:
+		 * a Torrent Search card in recent apps stayed full size, spilling over the other cards. The buffer
+		 * node sits at 0,0 in its surface's tree; move it so it lands where the scaled window puts it. */
+		struct wlr_scene_node *xn = &args->toplevel->xdg_tree->node;
+		double px = sx - buffer->node.x - xn->x, py = sy - buffer->node.y - xn->y;
+		int w = surface->current.width, h = surface->current.height;
+		if (buffer->buffer && buffer->src_box.width > 0 && buffer->src_box.height > 0 &&
+				buffer->buffer->width > 0 && buffer->buffer->height > 0) { /* clipped to the window: that part */
+			w = (int)lround(w * buffer->src_box.width / buffer->buffer->width);
+			h = (int)lround(h * buffer->src_box.height / buffer->buffer->height);
+		}
+		if (args->scale < 0.999f) {
+			wlr_scene_node_set_position(&buffer->node, (int)lround(px * args->scale - px),
+				(int)lround(py * args->scale - py));
+			wlr_scene_buffer_set_dest_size(buffer, (int)lroundf(w * args->scale), (int)lroundf(h * args->scale));
+		} else if (buffer->node.x != 0 || buffer->node.y != 0 || buffer->dst_width != w || buffer->dst_height != h) {
+			wlr_scene_node_set_position(&buffer->node, 0, 0);
+			wlr_scene_buffer_set_dest_size(buffer, w, h);
+		}
+		return;
+	}
 	if (xdg && xdg->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL) {
 		wlr_scene_buffer_set_corner_radii(buffer, content_corners(args->toplevel));
 		wlr_scene_blur_set_transparency_mask_source(args->toplevel->blur, buffer);
@@ -1990,6 +2015,10 @@ static void set_fullscreen(struct gs_toplevel *t, bool fullscreen) {
 		return;
 	}
 	t->reveal = false;
+	t->fs_by_app = false;
+	if (t->server->cursor_mode != CURSOR_MOVE) {
+		begin_glide(t); /* grows to fill the screen (and back) instead of jumping */
+	}
 	if (fullscreen) {
 		struct wlr_box full = full_area_of(t->server, toplevel_output(t));
 		t->saved = (struct wlr_box){ t->tree->node.x, t->tree->node.y, frame_w(t), frame_h(t) };
@@ -2460,11 +2489,12 @@ static void genie_add(struct gs_closing *c, int fw, int fh, int n, double ex, do
 
 static bool tick_genie(struct gs_closing *c, double now) {
 	double p = gs_anim_progress(&c->anim, now);
-	double gp = p, lift = 0;
+	double gp = p, lift = 0, swell = 1;
 	if (c->bounce) { /* a little hop up first, like iOS when a card is flicked away */
 		double bf = BOUNCE_MS / (BOUNCE_MS + GENIE_MS);
 		if (p < bf) {
-			lift = sin(M_PI * p / bf) * 34;
+			lift = sin(M_PI * p / bf) * 54;
+			swell = 1 + 0.05 * sin(M_PI * p / bf);
 			gp = 0;
 		} else {
 			gp = (p - bf) / (1 - bf);
@@ -2490,6 +2520,14 @@ static bool tick_genie(struct gs_closing *c, double now) {
 			x = o[2]; y = o[0]; w = o[3]; h = o[1];
 		} else {
 			x = o[0]; y = o[2]; w = o[1]; h = o[3];
+		}
+		if (swell != 1) { /* the hop swells it a touch about its middle */
+			double cx = c->g.axis == 0 ? c->g.c0 + c->g.C / 2 : c->g.m0 + c->g.M / 2;
+			double cy = c->g.axis == 0 ? c->g.m0 + c->g.M / 2 : c->g.c0 + c->g.C / 2;
+			x = cx + (x - cx) * swell;
+			y = cy + (y - cy) * swell;
+			w *= swell;
+			h *= swell;
 		}
 		y -= lift;
 		int ix = (int)lround(x), iy = (int)lround(y);
@@ -2799,6 +2837,9 @@ static void toplevel_unmap(struct wl_listener *listener, void *data) {
 	if (server->edge_t == t) {
 		server->edge_t = NULL;
 	}
+	if (server->title_tap == t) {
+		server->title_tap = NULL;
+	}
 	if (server->ov_touch_card == t) {
 		server->ov_touch_card = NULL;
 	}
@@ -2927,6 +2968,7 @@ static void toplevel_request_fullscreen(struct wl_listener *listener, void *data
 	struct gs_toplevel *t = wl_container_of(listener, t, request_fullscreen);
 	if (t->xdg_toplevel->base->initialized) {
 		set_fullscreen(t, t->xdg_toplevel->requested.fullscreen);
+		t->fs_by_app = t->fullscreen;
 		wlr_xdg_surface_schedule_configure(t->xdg_toplevel->base);
 	}
 }
@@ -3900,6 +3942,13 @@ static bool handle_keybinding(struct gs_server *server, uint32_t mods, xkb_keysy
 		menu_close(server);
 		return true;
 	}
+	if (sym == XKB_KEY_Escape && !super) { /* Esc leaves full screen that Gill(OS) made (green button, tap) */
+		struct gs_toplevel *t = focused_toplevel(server);
+		if (t && t->fullscreen && !t->fs_by_app) {
+			set_fullscreen(t, false);
+			return true;
+		}
+	}
 	if (super && (mods & WLR_MODIFIER_CTRL) && sym == XKB_KEY_f) { /* full screen, like Ctrl+Cmd+F */
 		struct gs_toplevel *t = focused_toplevel(server);
 		if (t) {
@@ -4475,7 +4524,13 @@ static void press_at(struct gs_server *server, double lx, double ly) {
 		break;
 	}
 	case GS_PART_TITLE:
-		if (server->last_click_toplevel == t && now - server->last_click_ms < DOUBLE_CLICK_MS) {
+		if (server->pressing_touch) {
+			server->title_tap = t;
+			server->title_tap_x = lx;
+			server->title_tap_y = ly;
+			server->title_tap_at = now;
+		}
+		if (!server->pressing_touch && server->last_click_toplevel == t && now - server->last_click_ms < DOUBLE_CLICK_MS) {
 			set_maximized(t, !t->maximized); /* double-click the title bar to zoom, like macOS */
 			server->last_click_toplevel = NULL;
 			return;
@@ -4543,13 +4598,40 @@ static void cursor_axis(struct wl_listener *listener, void *data) {
 
 /* Touchpad: three fingers up opens recent apps (or puts them away again), down puts them away.
  * Four or more fingers go to the app under the pointer. */
+/* Home: every window on this space pours into the Dock (minimised), the desktop shows */
+static void home_screen(struct gs_server *server) {
+	struct gs_toplevel *list[64];
+	int n = 0;
+	struct gs_toplevel *t;
+	wl_list_for_each(t, &server->toplevels, link) {
+		if (t->mapped && !t->minimized && !t->binned && t->ws == server->ws && n < 64) {
+			list[n++] = t;
+		}
+	}
+	for (int i = 0; i < n; i++) {
+		minimize_toplevel(list[i]);
+	}
+	if (server->overview) {
+		overview_set(server, false, NULL);
+	}
+	wlr_log(WLR_INFO, "home screen: %d apps into the Dock", n);
+}
+
+/* Three fingers on the touchpad: up = recent apps; up again = home screen; down = back to the app */
 static void three_finger_swipe(struct gs_server *server, double dx, double dy) {
 	if (fabs(dy) < 60 || fabs(dy) < fabs(dx)) {
 		return;
 	}
-	wlr_log(WLR_INFO, "three-finger swipe %s: recent apps %s", dy < 0 ? "up" : "down",
-		dy < 0 && !server->overview ? "open" : "closed");
-	overview_set(server, dy < 0 ? !server->overview : false, NULL);
+	if (dy < 0 && server->overview) {
+		wlr_log(WLR_INFO, "three-finger swipe up: home screen");
+		home_screen(server);
+	} else if (dy < 0) {
+		wlr_log(WLR_INFO, "three-finger swipe up: recent apps open");
+		overview_set(server, true, NULL);
+	} else if (server->overview) {
+		wlr_log(WLR_INFO, "three-finger swipe down: recent apps closed");
+		overview_set(server, false, NULL);
+	}
 }
 
 static void swipe_begin(struct wl_listener *listener, void *data) {
@@ -4653,6 +4735,12 @@ static void touch_release_normal(struct gs_server *server, int32_t id, uint32_t 
 	if (id == server->touch_grab_id) {
 		server->touch_grab_id = -1;
 		release_grab(server);
+		struct gs_toplevel *tap = server->title_tap;
+		server->title_tap = NULL;
+		if (tap && tap->mapped && now_ms() - server->title_tap_at < 450) { /* a tap on the title bar */
+			wlr_log(WLR_INFO, "title bar tapped: full screen %s", tap->fullscreen ? "off" : "on");
+			set_fullscreen(tap, !tap->fullscreen);
+		}
 		return;
 	}
 	if (wlr_seat_touch_get_point(server->seat, id)) {
@@ -4686,7 +4774,8 @@ static int edge_kind_at(struct gs_server *server, double lx, double ly) {
 	struct gs_output *o = output_at(server, lx, ly);
 	struct wlr_box full = full_area_of(server, o);
 	if (ly >= full.y + full.height - EDGE_BAND) {
-		return 1;
+		/* the bottom right corner: Activity (downloads and installs) */
+		return lx > full.x + full.width * 0.88 ? 7 : 1;
 	}
 	/* left and right edges, away from the corners: Android-style "back" */
 	if (ly > full.y + full.height * 0.12 && ly < full.y + full.height * 0.88) {
@@ -4915,6 +5004,9 @@ static void touch_press(struct gs_server *server, int32_t id, uint32_t time, dou
 
 static void touch_move(struct gs_server *server, int32_t id, uint32_t time, double lx, double ly) {
 	user_activity(server);
+	if (server->title_tap && hypot(lx - server->title_tap_x, ly - server->title_tap_y) > 12) {
+		server->title_tap = NULL; /* dragging the window, not tapping */
+	}
 	int fi = finger_find(server, id);
 	if (fi >= 0) {
 		server->fingers[fi].x = lx;
@@ -4968,6 +5060,14 @@ static void touch_move(struct gs_server *server, int32_t id, uint32_t time, doub
 		t->swipe_pull = pull;
 		update_toplevel_visual(t, now_ms());
 		schedule_frames(server);
+		return;
+	}
+	if (id == server->edge_id && server->edge_kind == 7) { /* up from the bottom right corner */
+		if (!server->edge_done && fi >= 0 && server->fingers[fi].y0 - ly > EDGE_TRIGGER) {
+			server->edge_done = true;
+			wlr_log(WLR_INFO, "swipe up from the corner: Activity");
+			shell_ipc("shell activity");
+		}
 		return;
 	}
 	if (id == server->edge_id) {

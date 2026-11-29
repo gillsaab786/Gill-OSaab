@@ -7,6 +7,7 @@ import Quickshell.Io
 Singleton {
     id: root
     property bool controlCenter: false
+    property bool activity: false // what's downloading/installing (bottom right)
     property bool notificationCenter: false
     property bool spotlight: false
     property bool systemMenu: false
@@ -54,6 +55,7 @@ Singleton {
 
     function closeAll() {
         controlCenter = false
+        activity = false
         notificationCenter = false
         systemMenu = false
         dockPopup = ""

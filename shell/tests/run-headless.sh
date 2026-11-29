@@ -426,13 +426,25 @@ EOFB
   check "one finger up from the bottom, high enough: the app is minimised into the Dock (still running)" "[ \$(pgrep -c -x foot) -eq 1 ] && grep -q 'swipe up: minimising' \"$OUT/gosaab-wm-chrome.log\""
   pkill -x foot 2>/dev/null; sleep 0.5
   echo "swipe 700 300 700 600" >>"$CLICKS"; sleep 0.6
+  echo "swipe 1890 1078 1890 800" >>"$CLICKS"; sleep 0.5
+  check "swipe up from the bottom right corner opens Activity" "grep -q 'swipe up from the corner: Activity' \"$OUT/gosaab-wm-chrome.log\""
   check "swipe down on the desktop opens Control Centre" "grep -q 'desktop swipe down: Control Centre' \"$OUT/gosaab-wm-chrome.log\""
-  # touchpad: three fingers up opens recent apps, up again puts them away
+  # touchpad: three fingers up opens recent apps, up again goes to the home screen (apps into the Dock)
   foot -W 70x18 -T "Three fingers" -e sh -c 'sleep 300' & sleep 1.5
   echo "swipe3 -200" >>"$CLICKS"; sleep 1.0; shot 42h-three-finger-recents
-  echo "swipe3 -200" >>"$CLICKS"; sleep 1.0
-  check "three fingers up on the touchpad open and close recent apps" "grep -q 'three-finger swipe up: recent apps open' \"$OUT/gosaab-wm-chrome.log\" && grep -q 'three-finger swipe up: recent apps closed' \"$OUT/gosaab-wm-chrome.log\""
+  echo "swipe3 -200" >>"$CLICKS"; sleep 1.5; shot 42i-home-screen
+  check "three fingers up: recent apps; up again: the home screen (apps minimised into the Dock)" "grep -q 'three-finger swipe up: recent apps open' \"$OUT/gosaab-wm-chrome.log\" && grep -q 'home screen: 1 apps' \"$OUT/gosaab-wm-chrome.log\" && [ \$(pgrep -c -x foot) -eq 1 ]"
   pkill -x foot 2>/dev/null; sleep 0.5
+  # a finger tap on a title bar: full screen
+  foot -W 70x18 -T "Tap my title" -e sh -c 'sleep 300' & sleep 1.5; shot 42j-before-title-tap
+  T=($(lights 42j-before-title-tap)); echo "lights for the tap: ${T[*]:-none}"
+  if [ ${#T[@]} -eq 6 ]; then
+    echo "tap $((T[4] - 150)) ${T[5]}" >>"$CLICKS"; sleep 1.0; shot 42k-title-tap-full-screen
+    check "a finger tap on a title bar makes the app full screen" "grep -q 'title bar tapped: full screen on' \"$OUT/gosaab-wm-chrome.log\""
+  else
+    echo "FAIL: no title bar for the tap test"; fail=1
+  fi
+  echo touchreset >>"$CLICKS"; pkill -x foot 2>/dev/null; sleep 0.8
   # Several screens: wlr-randr sees the display and can change its resolution
   if command -v wlr-randr >/dev/null; then
     wlr-randr >"$OUT/wlr-randr.txt" 2>&1
@@ -497,6 +509,13 @@ EOFM
   echo "trash spot: $(cat "$XDG_RUNTIME_DIR/gosaab-trash" 2>/dev/null)"
   qs -p "$SHELLDIR" ipc call shell trashGulp 1500; sleep 0.4; shot 21c-trash-lid-open
   echo x > /tmp/delete-me.txt; gio trash /tmp/delete-me.txt 2>/dev/null; sleep 0.3; shot 21d-file-into-trash; sleep 1.5
+  # Activity: the corner ring while apps install, and the list (what's done, downloading, waiting)
+  mkdir -p "$HOME/.cache/gill-osaab"
+  printf '%s' '{"title": "Setting up your apps", "items": [{"id": "flathub", "name": "Flathub app store", "state": "done", "percent": 100}, {"id": "bazaar", "name": "Bazaar (Linux apps)", "state": "active", "percent": 42, "detail": "Downloading from Flathub"}, {"id": "bottles", "name": "Bottles (Windows apps)", "state": "waiting", "percent": 0}]}' > "$HOME/.cache/gill-osaab/activity.json"
+  sleep 3.5; shot 21e-activity-ring
+  qs -p "$SHELLDIR" ipc call shell activity; sleep 0.8; shot 21f-activity-panel
+  qs -p "$SHELLDIR" ipc call shell activity; sleep 0.5
+  rm -f "$HOME/.cache/gill-osaab/activity.json"
   notify-send -a "Firefox" -i firefox -h int:value:42 "Downloading Gill(OS).iso" "1.2 GB of 2.9 GB — 3 min left"
   sleep 0.15; shot 22a-banner-sliding
   sleep 1.5; shot 22-notification

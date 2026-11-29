@@ -1,0 +1,87 @@
+name: vm-audit
+# Boots the published USB image in a virtual machine (KVM, UEFI, virtio screen, sound card, network)
+# and takes a tour of the desktop with screenshots, collecting every warning and error the system logs
+# (journal on the serial port) and what it says about failed services, sound and apps.
+# Results go to the vm-shots branch.
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [build-core-usb]
+    types: [completed]
+
+concurrency:
+  group: vm-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room, KVM, QEMU
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf >/dev/null
+          ls -l /dev/kvm; df -h / | tail -1
+      - name: Get the USB image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download core-usb -R "${{ github.repository }}" -p '*.part-*' -D parts
+          cat parts/*.part-* | xz -dc > disk.raw
+          rm -rf parts
+          ls -l disk.raw
+      - name: Journal to the serial port (warnings and errors)
+        run: |
+          dev=$(sudo losetup -fP --show disk.raw)
+          sudo partprobe "$dev" 2>/dev/null || true
+          lsblk "$dev"
+          mkdir -p mnt
+          for p in "$dev"p*; do
+            sudo mount "$p" mnt 2>/dev/null || continue
+            if ls mnt/loader/entries/*.conf >/dev/null 2>&1; then
+              sudo sed -i '/^options /s/$/ console=tty0 console=ttyS0,115200 systemd.journald.forward_to_console=1 systemd.journald.max_level_console=warning/' mnt/loader/entries/*.conf
+              grep -h '^options' mnt/loader/entries/*.conf
+            fi
+            sudo umount mnt
+          done
+          sudo losetup -d "$dev"
+      - name: Boot and tour
+        run: |
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd 2>/dev/null || cp /usr/share/OVMF/OVMF_VARS.fd vars.fd
+          code=$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -1)
+          mkdir -p vm-shots
+          qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 6144 \
+            -drive if=pflash,format=raw,readonly=on,file="$code" -drive if=pflash,format=raw,file=vars.fd \
+            -drive file=disk.raw,format=raw,if=virtio \
+            -device virtio-vga,xres=1920,yres=1200 -display none \
+            -device qemu-xhci -device usb-tablet -device usb-kbd \
+            -nic user,model=virtio-net-pci \
+            -audiodev none,id=snd -device intel-hda -device hda-output,audiodev=snd \
+            -serial file:vm-shots/serial.log -qmp unix:qmp.sock,server=on,wait=off &
+          qemu=$!
+          python3 tools/vm-tour.py qmp.sock vm-shots 2>&1 | tee vm-shots/tour.log || true
+          kill $qemu 2>/dev/null || true
+          sleep 2
+      - name: Summary
+        if: always()
+        run: |
+          cd vm-shots 2>/dev/null || exit 0
+          { echo "== AUDIT"; grep -a 'AUDIT' serial.log | sed 's/.*AUDIT/AUDIT/' | head -40
+            echo "== failed / errors (top 80 distinct)"
+            grep -aE 'Failed|failed|error|Error|segfault|core dump' serial.log | sed 's/^\[[^]]*\] //; s/^[A-Z][a-z][a-z] [0-9 ]*[0-9:]* [^ ]* //' |
+              sort | uniq -c | sort -rn | head -80; } > summary.txt
+          cat summary.txt
+      - name: Publish to the vm-shots branch
+        if: always()
+        run: |
+          [ -d vm-shots ] || exit 0
+          cd vm-shots && git init -q && git checkout -q -b vm-shots
+          git -c user.name=ci -c user.email=ci@localhost add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "VM audit $(date -u +%F' '%H:%M) of ${{ github.event.workflow_run.head_sha || github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" vm-shots

@@ -5,6 +5,9 @@ import Quickshell.Widgets
 // One app in the Dock.
 Item {
     id: item
+    // sits on the Dock's floor and grows upwards, like macOS (top-aligned in the row, icons grew
+    // downwards and the rest jumped up: the "zany" zoom)
+    anchors.bottom: parent ? parent.bottom : undefined
     property var entry: null       // DesktopEntry (may be null for unknown apps)
     property string appId: ""
     property var windows: []
@@ -30,60 +33,76 @@ Item {
     // macOS magnification: icons swell smoothly as the pointer passes over them, neighbours a bit
     // less. Distances are measured on the Dock at rest (pointerX comes in rest coordinates), so
     // growing icons don't push the zoom around and it stays steady under the pointer.
+    // The zoom follows the pointer directly (no lagging animation per icon, which made it wobble) and
+    // fades in and out with `magnify`; icons are drawn once at full size and scaled (resizing them made
+    // them reload every frame: the flicker).
+    property real magnify: 1
     property real restCentre: 0
-    readonly property real centreNow: x + width / 2
-    onCentreNowChanged: if (pointerX < -999) restCentre = centreNow
+    readonly property real centreNow: x + Theme.dockIcon / 2 // (only read at rest, where width = dockIcon)
+    onCentreNowChanged: if (magnify <= 0.001) restCentre = centreNow
+    onMagnifyChanged: if (magnify <= 0.001) restCentre = centreNow
     Component.onCompleted: restCentre = centreNow
     readonly property real reach: Theme.dockIcon * 2.4
     readonly property real distance: Math.abs(pointerX - restCentre)
-    readonly property real zoom: distance > reach ? 0 : Math.pow((Math.cos(distance / reach * Math.PI) + 1) / 2, 1.3)
+    readonly property real zoom: magnify * (distance > reach ? 0 : Math.pow((Math.cos(distance / reach * Math.PI) + 1) / 2, 1.3))
     width: Theme.dockIcon + (Theme.dockMagnified - Theme.dockIcon) * zoom
     height: width
-    Behavior on width { NumberAnimation { duration: 80; easing.type: Easing.OutCubic } }
 
+    // macOS: an app being opened keeps hopping until its window shows (or 12 s pass)
     property real bounce: 0
+    property bool launching: false
+    onIsRunningChanged: if (isRunning) launching = false
+    Timer { interval: 12000; running: item.launching; onTriggered: item.launching = false }
     SequentialAnimation {
         id: bounceAnim
-        loops: 2
-        NumberAnimation { target: item; property: "bounce"; to: 22; duration: 220; easing.type: Easing.OutQuad }
-        NumberAnimation { target: item; property: "bounce"; to: 0; duration: 260; easing.type: Easing.OutBounce }
+        loops: Animation.Infinite
+        running: item.launching
+        alwaysRunToEnd: true // finishes the hop it's in, then lands
+        NumberAnimation { target: item; property: "bounce"; to: Theme.dockIcon * 0.36; duration: 260; easing.type: Easing.OutQuad }
+        NumberAnimation { target: item; property: "bounce"; to: 0; duration: 300; easing.type: Easing.InQuad }
+        NumberAnimation { target: item; property: "bounce"; to: Theme.dockIcon * 0.06; duration: 90; easing.type: Easing.OutQuad }
+        NumberAnimation { target: item; property: "bounce"; to: 0; duration: 90; easing.type: Easing.InQuad }
     }
 
-    IconTile {
-        id: img
-        visible: item.builtinIcon === ""
-        anchors.fill: parent
-        anchors.bottomMargin: item.bounce
-        source: visible ? Theme.icon(item.entry ? item.entry.icon : "", item.appId, (item.appId || "").toLowerCase(), "applications-games", "application-x-executable", "system-run") : ""
-        label: item.entry ? Theme.displayName(item.entry) : (item.appId || "")
-        scale: press.pressed ? 0.88 : 1
-        Behavior on scale { NumberAnimation { duration: Theme.fast } }
-    }
     function gulp(ms) { trashIcon.gulp(ms) } // the Trash's lid opens for something going in
-    TrashIcon { // Trash: frosted glass bin with a lid, papers inside when full
-        id: trashIcon
-        visible: item.builtinIcon === "trash"
-        anchors.fill: parent
-        anchors.bottomMargin: item.bounce
-        full: item.trashFull
-        lift: item.drop
-        scale: (press.pressed ? 0.88 : 1) * (dropZone.containsDrag ? 1.12 : 1)
-        Behavior on scale { SpringAnimation { spring: 5; damping: 0.35; epsilon: 0.002 } }
-    }
-    Rectangle { // Launchpad / Downloads: a glossy glass squircle with a drawn symbol
-        visible: item.builtinIcon !== "" && item.builtinIcon !== "trash"
-        anchors.fill: parent
-        anchors.margins: parent.width * 0.05
-        anchors.bottomMargin: item.bounce + parent.width * 0.05
-        radius: width * 0.26
-        scale: press.pressed ? 0.88 : 1
-        Behavior on scale { NumberAnimation { duration: Theme.fast } }
-        gradient: Gradient {
-            GradientStop { position: 0; color: item.builtinIcon === "downloads" ? "#64d2ff" : "#7d7aff" }
-            GradientStop { position: 1; color: item.builtinIcon === "downloads" ? "#0a84ff" : "#0a60ff" }
+    Item { // the icon, drawn at its largest and scaled: smooth zoom, no reloading
+        id: face
+        width: Theme.dockMagnified; height: width
+        transformOrigin: Item.TopLeft
+        scale: item.width / Math.max(1, Theme.dockMagnified)
+        transform: Translate { y: -item.bounce }
+        IconTile {
+            id: img
+            visible: item.builtinIcon === ""
+            anchors.fill: parent
+            source: visible ? Theme.icon(item.entry ? item.entry.icon : "", item.appId, (item.appId || "").toLowerCase(), "applications-games", "application-x-executable", "system-run") : ""
+            label: item.entry ? Theme.displayName(item.entry) : (item.appId || "")
+            scale: press.pressed ? 0.88 : 1
+            Behavior on scale { NumberAnimation { duration: Theme.fast } }
         }
-        GlassRim { radius: parent.radius; strength: 1.2 }
-        Icon { anchors.centerIn: parent; width: parent.width * 0.56; height: width; name: item.builtinIcon; color: "white" }
+        TrashIcon { // Trash: frosted glass bin with a lid, papers inside when full
+            id: trashIcon
+            visible: item.builtinIcon === "trash"
+            anchors.fill: parent
+            full: item.trashFull
+            lift: item.drop
+            scale: (press.pressed ? 0.88 : 1) * (dropZone.containsDrag ? 1.12 : 1)
+            Behavior on scale { SpringAnimation { spring: 5; damping: 0.35; epsilon: 0.002 } }
+        }
+        Rectangle { // Launchpad / Downloads: a glossy glass squircle with a drawn symbol
+            visible: item.builtinIcon !== "" && item.builtinIcon !== "trash"
+            anchors.fill: parent
+            anchors.margins: parent.width * 0.05
+            radius: width * 0.26
+            scale: press.pressed ? 0.88 : 1
+            Behavior on scale { NumberAnimation { duration: Theme.fast } }
+            gradient: Gradient {
+                GradientStop { position: 0; color: item.builtinIcon === "downloads" ? "#64d2ff" : "#7d7aff" }
+                GradientStop { position: 1; color: item.builtinIcon === "downloads" ? "#0a84ff" : "#0a60ff" }
+            }
+            GlassRim { radius: parent.radius; strength: 1.2 }
+            Icon { anchors.centerIn: parent; width: parent.width * 0.56; height: width; name: item.builtinIcon; color: "white" }
+        }
     }
 
     // Trash takes files dragged from Files and other apps
@@ -125,7 +144,7 @@ Item {
         width: tip.implicitWidth + 20; height: 26; radius: 7
         color: Theme.panel
         border { color: Theme.panelBorder; width: 1 }
-        opacity: press.containsMouse ? 1 : 0
+        opacity: Theme.dockLabels && press.containsMouse && !press.pressed ? 1 : 0 // Settings > Dock
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
         Text { id: tip; anchors.centerIn: parent; text: item.label; color: Theme.text; font { family: Theme.font; pixelSize: 12 } }
@@ -152,7 +171,7 @@ Item {
                     ShellState.launchFrom(item, win.screen.x + (win.screen.width - win.width) / 2,
                                           win.screen.y + win.screen.height - win.height, Theme.dockIcon)
                 if (item.entry) item.entry.execute()
-                bounceAnim.restart()
+                item.launching = true
                 return
             }
             // Click the active app to hide it; click again (or any other app) to bring it back

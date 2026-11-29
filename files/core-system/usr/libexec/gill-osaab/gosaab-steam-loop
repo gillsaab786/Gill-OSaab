@@ -5,6 +5,24 @@
 # closed seconds after starting ("launch: Primary child shut down!"). So run it in a loop, and only
 # stop when you switch to the desktop, the PC is shutting down, or Steam keeps dying at once.
 arrive="$HOME/.cache/gill-osaab/arrive"
+uid=$(id -u)
+# A Steam still running from the desktop (it outlives the desktop session) makes every "steam" here
+# just hand its options to that one and exit at once with 0: on a GPD Game Mode went straight back to
+# the desktop ("Steam exited (0) after 1s" x5). Close any Steam that isn't ours first.
+other_steam() { pgrep -u "$uid" -x steam >/dev/null || pgrep -u "$uid" -x steamwebhelper >/dev/null; }
+stop_other_steam() {
+  other_steam || return 0
+  echo "gosaab-steam-loop: closing the Steam left running from the desktop"
+  steam -shutdown >/dev/null 2>&1 &
+  i=0
+  while other_steam && [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); done
+  if other_steam; then
+    pkill -TERM -u "$uid" -x steamwebhelper; pkill -TERM -u "$uid" -x steam; sleep 2
+    pkill -KILL -u "$uid" -x steamwebhelper; pkill -KILL -u "$uid" -x steam
+  fi
+  rm -f "$HOME/.steam/steam.pid"
+}
+stop_other_steam
 quick=0
 while :; do
   start=$(date +%s)
@@ -15,6 +33,9 @@ while :; do
   echo "gosaab-steam-loop: Steam exited ($rc) after ${ran}s"
   [ "$(cat "$arrive" 2>/dev/null)" = gill-osaab ] && exit 0          # "Switch to Desktop"
   systemctl is-system-running 2>/dev/null | grep -q stopping && exit 0  # power off / restart
+  if [ "$ran" -lt 5 ] && [ "$rc" -eq 0 ]; then
+    stop_other_steam # it handed over to another Steam and left
+  fi
   if [ "$ran" -lt 20 ]; then
     quick=$((quick + 1))
     [ "$quick" -ge 5 ] && { echo "gosaab-steam-loop: Steam keeps closing at once; giving up"; exit 1; }

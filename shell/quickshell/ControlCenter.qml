@@ -35,6 +35,8 @@ Popup {
             cc.vpnName = f[0] || ""
             cc.vpnOn = f[2] === "yes"
         } } }
+    // brightness keys while Control Centre is open: the blocks follow
+    Timer { interval: 800; repeat: true; running: cc.open; onTriggered: if (!lightState.running) lightState.running = true }
     Process { id: lightState; command: ["sh", "-c", "brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d %"]
         stdout: StdioCollector { onStreamFinished: { const v = parseInt(text); if (!isNaN(v)) cc.brightness = v / 100 } } }
 

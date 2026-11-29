@@ -8,10 +8,11 @@ PanelWindow {
     property bool open: false
     property int panelWidth: 340
     property bool alignLeft: false
+    property bool fromBottom: false // rises from the bottom right corner (Activity) instead
     default property alias content: inner.data
 
-    anchors { top: true; left: alignLeft; right: !alignLeft }
-    margins { top: 6; left: 8; right: 8 }
+    anchors { top: !fromBottom; bottom: fromBottom; left: alignLeft; right: !alignLeft }
+    margins { top: 6; bottom: 10; left: 8; right: 8 }
     implicitWidth: panelWidth
     implicitHeight: Math.max(1, inner.implicitHeight + 28)
     color: "transparent"
@@ -28,7 +29,7 @@ PanelWindow {
         border { color: Theme.panelBorder; width: 1 }
         opacity: popup.open ? 1 : 0
         scale: popup.open ? 1 : 0.94
-        transformOrigin: popup.alignLeft ? Item.TopLeft : Item.TopRight
+        transformOrigin: popup.fromBottom ? Item.BottomRight : popup.alignLeft ? Item.TopLeft : Item.TopRight
         Behavior on opacity { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
         Behavior on scale { SpringAnimation { spring: 4.5; damping: 0.38; epsilon: 0.002 } }
         GlassRim { radius: 26 }
@@ -40,7 +41,7 @@ PanelWindow {
             opacity: popup.open ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
             transform: Translate {
-                y: popup.open ? 0 : -10
+                y: popup.open ? 0 : (popup.fromBottom ? 10 : -10)
                 Behavior on y { SpringAnimation { spring: 4; damping: 0.42; epsilon: 0.05 } }
             }
         }
