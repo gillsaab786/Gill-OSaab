@@ -32,6 +32,10 @@ DEFAULT_WATTS = {  # (idle, video, desktop, game)
 }
 
 
+# the most a slider in Settings offers, by kind of device (the firmware still caps what it allows)
+MAX_WATTS = {"handheld": 35, "laptop": 65, "desktop": 150}
+
+
 def watts_for(device, conf):
     defaults = dict(zip(MODES, DEFAULT_WATTS[device]))
     out = {}

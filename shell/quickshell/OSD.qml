@@ -95,43 +95,25 @@ PanelWindow {
         Behavior on opacity { NumberAnimation { duration: osd.shown ? 140 : 360; easing.type: Easing.OutCubic } }
         Behavior on scale { SpringAnimation { spring: 5; damping: 0.38; epsilon: 0.002 } }
         GlassRim { radius: 26 }
+        Icon {
+            anchors { left: parent.left; leftMargin: 18; top: parent.top; topMargin: 15 }
+            width: 15; height: 15
+            name: osd.kind === "volume" ? "volume" : "sun"
+            level: osd.muted ? 0 : osd.level
+            color: Theme.text
+        }
         Text {
-            anchors { left: parent.left; leftMargin: 18; top: parent.top; topMargin: 13; right: parent.right; rightMargin: 18 }
+            anchors { left: parent.left; leftMargin: 40; top: parent.top; topMargin: 13; right: parent.right; rightMargin: 18 }
             text: osd.kind === "volume" ? (osd.device || "Sound") : "Display"
             elide: Text.ElideRight
             color: Theme.text; font { family: Theme.font; pixelSize: 13; weight: Font.DemiBold }
         }
-        Item { // slider: a glass track that fills; its knob grows while you drag
-            id: track
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 16; rightMargin: 16; bottomMargin: 14 }
+        BlockSlider { // the level as blocks with its percentage, like the classic Mac pop-up
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 18; rightMargin: 16; bottomMargin: 14 }
             height: 30
-            Rectangle {
-                id: groove
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width; height: drag.pressed ? 26 : 22; radius: height / 2
-                Behavior on height { NumberAnimation { duration: Theme.fast } }
-                color: Theme.dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.10)
-                Rectangle {
-                    width: Math.max(parent.height, parent.width * Math.min(1, osd.muted ? 0 : osd.level))
-                    height: parent.height; radius: height / 2
-                    color: Theme.dark ? Qt.rgba(1, 1, 1, 0.92) : "white"
-                    Behavior on width { NumberAnimation { duration: drag.pressed ? 0 : 120; easing.type: Easing.OutCubic } }
-                }
-                Icon {
-                    anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
-                    width: 16; height: 16
-                    name: osd.kind === "volume" ? "volume" : "sun"
-                    level: osd.muted ? 0 : osd.level
-                    color: "#3a3a3c"
-                }
-            }
-            MouseArea {
-                id: drag
-                anchors.fill: parent
-                onPressed: m => osd.setLevel(m.x / width)
-                onPositionChanged: m => { if (pressed) osd.setLevel(m.x / width) }
-                onReleased: ShellState.haptic("tick")
-            }
+            value: Math.min(1, osd.level)
+            muted: osd.kind === "volume" && osd.muted
+            onMoved: v => osd.setLevel(v)
         }
     }
     ShaderEffectSource { // the second eye's copy

@@ -731,10 +731,13 @@ class SmartPower(unittest.TestCase):
         b = FakeBackend()
         w = self.gs.Settings(b)
         self.assertFalse(hasattr(w, "gpu_pick"))  # one graphics chip: no switching section
-        boxes = w.findChildren(self.gs.QSpinBox)
-        game = [x for x in boxes if x.value() == 25][0]
+        game = w.tdp_sliders["game"]  # block slider, like the Mac volume pop-up
+        self.assertEqual(game.value(), 25)
         game.setValue(30)
         self.assertIn(("set", "features.conf", "tdp_game", "30"), b.calls)
+        game.setValue(999)
+        self.assertEqual(game.value(), game.hi)  # never past the top
+        self.assertEqual(game.lit(), game.blocks)
         b.gpu = {"hybrid": True, "mode": "auto", "integrated": {"name": "Radeon 780M"},
                  "dedicated": {"name": "GeForce RTX 4060"}}
         w = self.gs.Settings(b)

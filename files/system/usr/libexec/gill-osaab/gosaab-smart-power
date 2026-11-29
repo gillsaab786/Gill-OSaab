@@ -252,7 +252,7 @@ def main():
             battery = {"percent": nums["percent"], "charging": nums["charging"],
                        "watts": round(avg_watts or 0, 1), "minutes": left, "text": pw.format_minutes(left)}
         status = {"mode": mode, "battery": battery, "label": pw.LABELS[mode], "smart_tdp": smart, "watts": watts[mode] if smart else 0,
-                  "watts_all": watts, "device": device, "backend": backend or "power-profile",
+                  "watts_all": watts, "max_watts": pw.MAX_WATTS.get(device, 54), "device": device, "backend": backend or "power-profile",
                   "backends": [b for b, _ in backends], "signals": signals,
                   "hybrid": {"integrated": pair[0], "dedicated": pair[1]} if pair else None,
                   "gpu_mode": gpu_mode, "dgpu_off": removed, "gpu_message": gpu_msg,

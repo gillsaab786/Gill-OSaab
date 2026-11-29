@@ -14,7 +14,7 @@ from gosaab_common import ETC, is_on, read_conf  # noqa: E402
 
 from PySide6.QtCore import (QEasingCurve, QProcess, QPropertyAnimation, QRectF, QSize, Qt,  # noqa: E402
                             Property, Signal)
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap  # noqa: E402
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QProgressBar, QApplication, QButtonGroup, QComboBox, QFrame, QSlider,  # noqa: E402
                                QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSpinBox,
@@ -1155,6 +1155,82 @@ class Card(QFrame):
                 line.setFixedHeight(1)
                 lay.addWidget(line)
             lay.addWidget(row)
+
+
+class BlockSlider(QWidget):
+    """A level as a row of blocks with its value beside it, like the classic Mac volume pop-up (and the
+    shell's BlockSlider.qml). Click or drag on it; wheel and arrow keys move one step."""
+    valueChanged = Signal(int)
+
+    def __init__(self, lo, hi, value, suffix="%", blocks=16):
+        super().__init__()
+        self.lo, self.hi, self.suffix, self.blocks = lo, hi, suffix, blocks
+        self._value = max(lo, min(hi, int(value)))
+        self.setFixedSize(300, 30)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def value(self):
+        return self._value
+
+    def setValue(self, v):
+        v = max(self.lo, min(self.hi, int(round(v))))
+        if v != self._value:
+            self._value = v
+            self.update()
+            self.valueChanged.emit(v)
+
+    def lit(self):
+        return round((self._value - self.lo) / max(1, self.hi - self.lo) * self.blocks)
+
+    def _track(self):
+        return self.width() - 58
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        gap, track = 3, self._track()
+        cell = (track - gap * (self.blocks - 1)) / self.blocks
+        lit = self.lit()
+        for i in range(self.blocks):
+            r = QRectF(i * (cell + gap), 7, cell, 16)
+            if i < lit:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(255, 255, 255, 240))
+            else:
+                p.setPen(QPen(QColor(255, 255, 255, 52), 1))
+                p.setBrush(QColor(255, 255, 255, 26))
+            p.drawRoundedRect(r, 3.5, 3.5)
+        p.setPen(QColor("#ececf1"))
+        f = p.font()
+        f.setWeight(QFont.DemiBold)
+        p.setFont(f)
+        p.drawText(QRectF(track + 6, 0, 52, self.height()), Qt.AlignRight | Qt.AlignVCenter, f"{self._value}{self.suffix}")
+
+    def _set_from(self, x):
+        frac = max(0.0, min(1.0, x / max(1, self._track())))
+        before = self.lit()
+        self.setValue(self.lo + frac * (self.hi - self.lo))
+        if self.lit() != before:
+            haptic("tick")
+
+    def mousePressEvent(self, e):
+        self._set_from(e.position().x())
+
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.LeftButton:
+            self._set_from(e.position().x())
+
+    def wheelEvent(self, e):
+        self.setValue(self._value + (1 if e.angleDelta().y() > 0 else -1))
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Left, Qt.Key_Down):
+            self.setValue(self._value - 1)
+        elif e.key() in (Qt.Key_Right, Qt.Key_Up):
+            self.setValue(self._value + 1)
+        else:
+            super().keyPressEvent(e)
 
 
 class Page(QScrollArea):
@@ -3021,11 +3097,11 @@ class Settings(QMainWindow):
                 Row("Right now", "Changes by itself when you start a game, play a video or step away.", now)]
         if st.get("device") != "desktop" and watts:
             for mode, label in (("idle", "Idle"), ("video", "Video"), ("desktop", "Everyday"), ("game", "Gaming")):
-                box = QSpinBox()
-                box.setRange(3, 120)
-                box.setSuffix(" W")
-                box.setValue(int(watts.get(mode, 10)))
+                top = int(st.get("max_watts") or 0) or 54  # the device's own limit when it reports one
+                box = BlockSlider(3, max(top, int(watts.get(mode, 10))), int(watts.get(mode, 10)), " W")
                 box.valueChanged.connect(lambda v, m=mode: self.backend.set_value("features.conf", f"tdp_{m}", str(v)))
+                self.tdp_sliders = getattr(self, "tdp_sliders", {})
+                self.tdp_sliders[mode] = box
                 rows.append(Row(f"{label} power", "", box))
         p.section("Smart TDP", rows, "In Game Mode the Quick Access TDP slider still works; Smart TDP takes "
                                      "over again when the game ends.")
