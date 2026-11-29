@@ -144,7 +144,7 @@ foot -W 100x30 -e sh -c 'echo "minimise me"; sleep 120' &
 sleep 4.5; shot 10a-slow-window
 kill -USR2 $WM
 sleep 1.6; shot 10b-slow-minimizing
-sleep 3.5; shot 10c-slow-minimized
+sleep 5.4; shot 10c-slow-minimized # the genie takes 6.4 s in slow motion
 python3 - "$OUT" <<'EOF6' || fail=1
 import sys
 from PIL import Image, ImageChops, ImageStat
@@ -681,6 +681,19 @@ for name, ok in [("lock screen covers the desktop", r[0] > 0.1), ("windows stay 
     print(("PASS: " if ok else "FAIL: ") + name)
 sys.exit(0 if r[0] > 0.1 and r[1] < 0.01 and r[2] < r[0] else 1)
 EOF8
+  # Minimise: the window pours into the Dock and stays there as a picture (after the divider); tap it and
+  # the window pours back out
+  foot -W 70x18 -T "Minimise me" -e sh -c 'sleep 300' & sleep 1.5
+  kill -USR2 $WM; sleep 0.3; shot 42a-minimise-genie; sleep 1.5; shot 42b-dock-thumbnail
+  TH=($(grep -o 'dock thumbnail: [^ ]* at [0-9]*,[0-9]* [0-9]*x[0-9]*' "$OUT/gosaab-wm-shell.log" | tail -1 | \
+    sed 's/.* at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\)/\1 \2 \3 \4/'))
+  echo "dock thumbnail: ${TH[*]:-none}"
+  check "a minimised window shows as a picture in the Dock" "[ \${#TH[@]} -eq 4 ]"
+  if [ ${#TH[@]} -eq 4 ]; then
+    echo "tap $((TH[0] + TH[2] / 2)) $((TH[1] + TH[3] / 2))" >>"$CLICKS"; sleep 0.25; shot 42c-restore-genie; sleep 1.0
+    check "tapping it brings the window back out of the Dock" "grep -q 'restore .* out of its Dock picture' \"$OUT/gosaab-wm-shell.log\""
+  fi
+  pkill -f "Minimise me"; echo touchreset >>"$CLICKS"; sleep 0.8 # Mac-size buttons again
   # X11 apps through xwayland-satellite get the same title bars
   if [ -s "$XDG_RUNTIME_DIR/gosaab-wm.display" ] && command -v xclock >/dev/null; then
     pkill foot; sleep 1

@@ -20,7 +20,8 @@ Item {
     function publishRect() {
         if (!dockWindow || windows.length === 0) return
         const p = item.mapToItem(null, 0, 0)
-        for (const w of windows) w.setRectangle(dockWindow, Qt.rect(Math.round(p.x), Math.round(p.y), Math.round(width), Math.round(height)))
+        // minimised windows have their own picture in the Dock, which tells the window manager its place
+        for (const w of windows) if (!w.minimized) w.setRectangle(dockWindow, Qt.rect(Math.round(p.x), Math.round(p.y), Math.round(width), Math.round(height)))
     }
     Timer { id: rectTimer; interval: 250; onTriggered: item.publishRect() }
     onWindowsChanged: rectTimer.restart()

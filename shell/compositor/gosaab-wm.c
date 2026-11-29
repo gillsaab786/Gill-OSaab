@@ -147,7 +147,7 @@ struct gs_server {
 	struct wlr_scene *scene;
 	struct wlr_scene_output_layout *scene_layout;
 	struct {
-		struct wlr_scene_tree *background, *bottom, *dim, *toplevels, *closing, *top, *overlay;
+		struct wlr_scene_tree *background, *bottom, *dim, *toplevels, *closing, *top, *docked, *overlay;
 		struct wlr_scene_rect *dim_rect; /* darkens the desktop behind Mission Control */
 		struct wlr_scene_optimized_blur *blur;
 		struct wlr_scene_rect *backdrop;
@@ -365,6 +365,14 @@ struct gs_toplevel {
 	struct wlr_scene_rect *ov_x;  /* the close button's circle (turns red when tapped) */
 	double vis_x, vis_y, vis_s; /* where and how big the window is drawn right now */
 	bool binned;                /* went into the bin; waiting for the app to close */
+	bool genie_hidden;          /* opening/restoring: hidden while its genie pours out of the Dock */
+	struct wlr_box genie_from;  /* opening: the icon it pours out of, once the app has drawn */
+	bool genie_open_pending;
+	double genie_pending_at;
+	struct wlr_scene_tree *thumb; /* minimised: its picture in the Dock (the shell keeps a slot for it) */
+	struct wlr_scene_buffer *thumb_buf;
+	struct wlr_buffer *thumb_src;
+	double thumb_after;         /* ...once the minimise genie has landed */
 	double binned_at;
 	double swipe_pull, swipe_from; /* one finger up from the bottom: the app follows it */
 	struct gs_anim swipe_anim;
@@ -403,8 +411,10 @@ struct gs_closing {
 	int nbufs, nrects, width, height;
 	struct gs_anim anim;
 	/* into the bin, genie style: the picture is cut into bands that pour into the bin's mouth */
-	bool genie, bounce;
+	bool genie, bounce, reverse; /* reverse: pours out of the Dock (opening, restoring) */
 	int bin;                    /* 0 the Dock's Trash, 1 Mission Control's bin */
+	int kind;                   /* 0 closing, 1 minimising, 2 opening/restoring */
+	struct gs_toplevel *owner;  /* kinds 1 and 2: the window, told when the genie is done */
 	struct gs_genie g;
 	struct gs_genie_piece {
 		struct wlr_scene_buffer *buf;
@@ -827,6 +837,12 @@ static double ov_bin_lid_at(struct gs_server *server, double now);
 static void ov_bin_draw(struct gs_server *server, double lid, double alpha);
 static void ov_chrome_all_destroy(struct gs_server *server);
 static bool tick_genie(struct gs_closing *c, double now);
+static bool minimize_genie(struct gs_toplevel *t);
+static bool open_genie(struct gs_toplevel *t, struct wlr_box from);
+static void thumb_update(struct gs_toplevel *t);
+static void thumb_destroy(struct gs_toplevel *t);
+static void genie_forget(struct gs_toplevel *t);
+static void genie_done(struct gs_closing *c);
 
 /* Where a minimised window flies to: its Dock icon, or the bottom middle of the screen. */
 static struct wlr_box minimize_target(struct gs_toplevel *t) {
@@ -894,7 +910,7 @@ static bool update_toplevel_visual(struct gs_toplevel *t, double now) {
 	double ws_off = (t->ws - server->ws_view);
 	struct wlr_box full = full_area_of(server, toplevel_output(t));
 	ox += ws_off * full.width;
-	bool hidden = (t->minimized && !t->min_anim.active) || t->binned;
+	bool hidden = (t->minimized && !t->min_anim.active) || t->binned || t->genie_hidden;
 	/* one finger up from the bottom: the app shrinks and rises with it (let go high enough: into the bin) */
 	double pull = t->swipe_pull;
 	if (t->swipe_anim.active) {
@@ -1026,6 +1042,7 @@ static bool tick_animations(struct gs_server *server) {
 			if (tick_genie(c, now)) {
 				running = true;
 			} else {
+				genie_done(c);
 				wlr_scene_node_destroy(&c->tree->node);
 				wl_list_remove(&c->link);
 				free(c->pieces);
@@ -1128,12 +1145,18 @@ static void focus_toplevel(struct gs_toplevel *t) {
 		workspace_switch(server, t->ws); /* e.g. picked from the Dock: go to its space */
 	}
 	if (t->minimized) {
+		struct wlr_box from = t->thumb ? t->dock_rect : (struct wlr_box){ 0 };
 		t->minimized = false;
 		if (t->ftl) {
 			wlr_foreign_toplevel_handle_v1_set_minimized(t->ftl, false);
 		}
+		thumb_destroy(t);
 		wlr_scene_node_set_enabled(&t->tree->node, true);
-		gs_anim_start(&t->min_anim, now_ms(), anim_ms(MINIMIZE_MS));
+		if (open_genie(t, from)) { /* out of its Dock thumbnail, genie style */
+			wlr_log(WLR_INFO, "restore %s out of its Dock picture", t->xdg_toplevel->app_id ? t->xdg_toplevel->app_id : "?");
+		} else {
+			gs_anim_start(&t->min_anim, now_ms(), anim_ms(MINIMIZE_MS));
+		}
 		schedule_frames(server);
 	}
 	struct gs_toplevel *other;
@@ -1171,8 +1194,10 @@ static void minimize_toplevel(struct gs_toplevel *t) {
 		wlr_foreign_toplevel_handle_v1_set_minimized(t->ftl, true);
 	}
 	set_activated(t, false);
-	/* fly into the Dock; the window is hidden when the animation ends */
-	gs_anim_start(&t->min_anim, now_ms(), anim_ms(MINIMIZE_MS));
+	/* pour into the Dock, genie style, and stay there as a thumbnail (or fly into its icon) */
+	if (!minimize_genie(t)) {
+		gs_anim_start(&t->min_anim, now_ms(), anim_ms(MINIMIZE_MS));
+	}
 	schedule_frames(server);
 	if (server->seat->keyboard_state.focused_surface == t->xdg_toplevel->base->surface) {
 		wlr_seat_keyboard_clear_focus(server->seat);
@@ -2051,6 +2076,9 @@ static void ftl_rectangle(struct wl_listener *listener, void *data) {
 	if (tree && wlr_scene_node_coords(&tree->node, &lx, &ly)) {
 		t->dock_rect = (struct wlr_box){ lx + event->x, ly + event->y, event->width, event->height };
 	}
+	if (t->minimized) {
+		thumb_update(t);
+	}
 }
 
 static void ftl_create(struct gs_toplevel *t) {
@@ -2130,6 +2158,16 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 		t->geo_pending = false;
 		gs_anim_start(&t->geo_anim, now_ms(), anim_ms(GEO_MS));
 		schedule_frames(t->server);
+	}
+	if (t->minimized && t->thumb) {
+		thumb_update(t); /* the Dock thumbnail follows what the app draws */
+	}
+	if (t->genie_open_pending && t->mapped && t->placed && t->last_buffer) {
+		t->genie_open_pending = false;
+		if (!open_genie(t, t->genie_from)) {
+			t->genie_hidden = false;
+			gs_anim_start(&t->open, now_ms(), anim_ms(OPEN_MS));
+		}
 	}
 	if (t->ssd && t->mapped) {
 		/* re-render the title when the width changes enough to matter */
@@ -2238,10 +2276,22 @@ static void toplevel_map(struct wl_listener *listener, void *data) {
 	wl_list_insert(&t->server->toplevels, &t->link);
 	ftl_create(t);
 	struct wlr_box origin;
-	if (launch_origin(&origin) && frame_w(t) > 0) { /* opened from the Dock/Launchpad: grow out of the icon */
-		t->geo_from = origin;
-		t->launch_zoom = true;
-		gs_anim_start(&t->geo_anim, now_ms(), anim_ms(LAUNCH_MS));
+	if (launch_origin(&origin) && frame_w(t) > 0) { /* opened from the Dock/Launchpad: pours out of the icon */
+		if (t->placed && t->last_buffer) {
+			if (!open_genie(t, origin)) {
+				t->geo_from = origin;
+				t->launch_zoom = true;
+				gs_anim_start(&t->geo_anim, now_ms(), anim_ms(LAUNCH_MS));
+			}
+		} else { /* once it has drawn and has its place */
+			t->genie_from = origin;
+			t->genie_open_pending = true;
+			t->genie_pending_at = now_ms();
+			t->genie_hidden = true;
+			if (t->server->bin_timer) {
+				wl_event_source_timer_update(t->server->bin_timer, 1200); /* never drew? show it anyway */
+			}
+		}
 	} else {
 		gs_anim_start(&t->open, now_ms(), anim_ms(OPEN_MS));
 	}
@@ -2321,11 +2371,22 @@ static void ov_check_empty(struct gs_server *server);
 
 /* Where the Dock's Trash is: the shell writes "cx cy size" (layout coords) to $XDG_RUNTIME_DIR/gosaab-trash
  * whenever the Dock moves. No Dock: the bottom middle of the screen. */
+static void trash_spot_ex(struct gs_server *server, struct gs_output *o, double *cx, double *cy, double *size,
+		double *mx, double *my);
 static void trash_spot(struct gs_server *server, struct gs_output *o, double *cx, double *cy, double *size) {
+	double mx, my;
+	trash_spot_ex(server, o, cx, cy, size, &mx, &my);
+}
+
+/* ...and where a newly minimised window's thumbnail will go (the shell writes "cx cy size mx my") */
+static void trash_spot_ex(struct gs_server *server, struct gs_output *o, double *cx, double *cy, double *size,
+		double *mx, double *my) {
 	struct wlr_box full = full_area_of(server, o);
 	*cx = full.x + full.width / 2.0;
 	*cy = full.y + full.height - 44;
 	*size = 56;
+	*mx = *cx;
+	*my = *cy;
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
 	char path[512];
 	snprintf(path, sizeof(path), "%s/gosaab-trash", runtime ? runtime : "/tmp");
@@ -2333,12 +2394,15 @@ static void trash_spot(struct gs_server *server, struct gs_output *o, double *cx
 	if (f == NULL) {
 		return;
 	}
-	double x, y, s;
-	if (fscanf(f, "%lf %lf %lf", &x, &y, &s) == 3 && s > 8 &&
+	double x, y, s, a, b;
+	int got = fscanf(f, "%lf %lf %lf %lf %lf", &x, &y, &s, &a, &b);
+	if (got >= 3 && s > 8 &&
 			x >= full.x && x <= full.x + full.width && y >= full.y && y <= full.y + full.height) {
 		*cx = x;
 		*cy = y;
 		*size = s;
+		*mx = got == 5 ? a : x;
+		*my = got == 5 ? b : y;
 	}
 	fclose(f);
 }
@@ -2405,6 +2469,9 @@ static bool tick_genie(struct gs_closing *c, double now) {
 			gp = (p - bf) / (1 - bf);
 		}
 	}
+	if (c->reverse) {
+		gp = 1.0 - gp;
+	}
 	float alpha = (float)(1.0 - gs_smooth((gp - 0.8) / 0.2));
 	for (int i = 0; i < c->npieces; i++) {
 		struct gs_genie_piece *pc = &c->pieces[i];
@@ -2459,37 +2526,26 @@ static int bin_timer_tick(void *data);
 
 /* Send a window into a bin, genie style (the Dock's Trash, or Mission Control's bin), then ask the app to
  * close. `bounce`: hop up first (it was flicked away). `delay`: Clear all pours them in one after another. */
-static void bin_toplevel(struct gs_toplevel *t, int bin, bool bounce, double delay) {
-	if (t == NULL || t->binned || !t->mapped) {
-		return;
-	}
+/* A genie picture of the window: pours into (tx, ty), a mouth tw wide, or (reverse) pours out of it.
+ * kind: 0 closing, 1 minimising (a Dock thumbnail shows after), 2 opening/restoring (the window shows after). */
+static struct gs_closing *genie_start(struct gs_toplevel *t, double tx, double ty, double tw, bool bounce,
+		double delay, bool reverse, int kind) {
 	struct gs_server *server = t->server;
 	int fw = frame_w(t), fh = frame_h(t), th = title_h(t);
-	if (fw <= 0 || fh <= 0 || t->minimized || server->shutting_down) {
-		close_toplevel(t);
-		return;
+	if (fw <= 0 || fh <= 0 || t->last_buffer == NULL || server->shutting_down) {
+		return NULL;
 	}
 	update_toplevel_visual(t, now_ms()); /* vis_* = where it is drawn right now */
 	double s0 = t->vis_s > 0.01 ? t->vis_s : 1.0;
 	double X = t->vis_x, Y = t->vis_y, W = fw * s0, H = fh * s0;
-	double tx, ty, tw;
-	if (bin == 1) {
-		tx = server->ov_bin.x + OV_BIN_W / 2.0;
-		ty = server->ov_bin.y + OV_BIN_W * 0.4;
-		tw = OV_BIN_W * 0.5;
-	} else {
-		double cx, cy, size;
-		trash_spot(server, toplevel_output(t), &cx, &cy, &size);
-		tx = cx;
-		ty = cy - size * 0.22;
-		tw = size * 0.45;
-	}
 	struct gs_closing *c = calloc(1, sizeof(*c));
 	c->server = server;
 	c->tree = wlr_scene_tree_create(server->layers.closing);
 	c->genie = true;
 	c->bounce = bounce;
-	c->bin = bin;
+	c->reverse = reverse;
+	c->kind = kind;
+	c->owner = kind ? t : NULL;
 	c->radius = CORNER_RADIUS * s0;
 	bool down = !(ty < Y + H * 0.75 && tx > X + W); /* bin off to the right: pour sideways */
 	c->g = down ? (struct gs_genie){ 0, Y, H, X, W, ty, tx, tw } : (struct gs_genie){ 1, X, W, Y, H, tx, ty, tw };
@@ -2512,15 +2568,50 @@ static void bin_toplevel(struct gs_toplevel *t, int bin, bool bounce, double del
 		}
 	}
 	struct wlr_box *geo = content_geo(t);
-	if (t->last_buffer != NULL && t->last_w > 0 && t->last_h > 0) {
+	if (t->last_w > 0 && t->last_h > 0) {
 		genie_add(c, fw, fh, n, -geo->x, th - geo->y, t->last_w, t->last_h, t->last_buffer,
 			(struct wlr_fbox){ 0, 0, t->last_buffer->width, t->last_buffer->height }, NULL, th > 0 ? 2 : 3);
 	}
 	double now = now_ms();
-	double dur = anim_ms(GENIE_MS + (bounce ? BOUNCE_MS : 0));
+	double dur = anim_ms((reverse ? GENIE_MS * 0.8 : GENIE_MS) + (bounce ? BOUNCE_MS : 0));
 	gs_anim_start(&c->anim, now + delay, dur);
 	wl_list_insert(&server->closing, &c->link);
 	tick_genie(c, now);
+	schedule_frames(server);
+	return c;
+}
+
+/* Where the bin's mouth is: Mission Control's, or the Dock's Trash */
+static void bin_mouth(struct gs_toplevel *t, int bin, double *tx, double *ty, double *tw) {
+	struct gs_server *server = t->server;
+	if (bin == 1) {
+		*tx = server->ov_bin.x + OV_BIN_W / 2.0;
+		*ty = server->ov_bin.y + OV_BIN_W * 0.4;
+		*tw = OV_BIN_W * 0.5;
+	} else {
+		double cx, cy, size;
+		trash_spot(server, toplevel_output(t), &cx, &cy, &size);
+		*tx = cx;
+		*ty = cy - size * 0.22;
+		*tw = size * 0.45;
+	}
+}
+
+static void bin_toplevel(struct gs_toplevel *t, int bin, bool bounce, double delay) {
+	if (t == NULL || t->binned || !t->mapped) {
+		return;
+	}
+	struct gs_server *server = t->server;
+	double tx, ty, tw;
+	bin_mouth(t, bin, &tx, &ty, &tw);
+	struct gs_closing *c = t->minimized ? NULL : genie_start(t, tx, ty, tw, bounce, delay, false, 0);
+	if (c == NULL) {
+		close_toplevel(t);
+		return;
+	}
+	c->bin = bin;
+	double now = now_ms();
+	double dur = c->anim.duration_ms;
 	wlr_log(WLR_INFO, "into the bin (%s): %s", bin == 1 ? "Mission Control" : "Trash",
 		t->xdg_toplevel->app_id ? t->xdg_toplevel->app_id : "?");
 	/* the bin's lid opens (and it blushes red) while the window pours in, then shuts */
@@ -2550,12 +2641,139 @@ static void bin_toplevel(struct gs_toplevel *t, int bin, bool bounce, double del
 	schedule_frames(server);
 }
 
+/* ---- minimised windows live in the Dock as small pictures (macOS style), after the divider */
+
+static void thumb_destroy(struct gs_toplevel *t) {
+	if (t->thumb) {
+		wlr_scene_node_destroy(&t->thumb->node);
+		t->thumb = NULL;
+		t->thumb_buf = NULL;
+		t->thumb_src = NULL;
+	}
+}
+
+/* Draw (or move) a minimised window's thumbnail into its Dock slot, with the app's icon on its corner */
+static void thumb_update(struct gs_toplevel *t) {
+	struct wlr_box r = t->dock_rect;
+	bool show = t->minimized && t->mapped && !t->min_anim.active && r.width > 8 && r.height > 8 &&
+		t->last_buffer && t->last_w > 0 && now_ms() >= t->thumb_after;
+	if (!show) {
+		thumb_destroy(t);
+		return;
+	}
+	struct wlr_box *geo = content_geo(t);
+	double gw = geo->width > 0 ? geo->width : t->last_w, gh = geo->height > 0 ? geo->height : t->last_h;
+	double w = r.width * 0.96, h = w * gh / gw;
+	if (h > r.height * 0.78) {
+		h = r.height * 0.78;
+		w = h * gw / gh;
+	}
+	int x = (int)lround(r.x + (r.width - w) / 2), y = (int)lround(r.y + (r.height - h) / 2);
+	if (t->thumb == NULL) {
+		t->thumb = wlr_scene_tree_create(t->server->layers.docked);
+		struct wlr_scene_shadow *sh = wlr_scene_shadow_create(t->thumb, (int)w + 12, (int)h + 12, 6, 6,
+			(float[4]){ 0, 0, 0, 0.35f });
+		if (sh) {
+			wlr_scene_node_set_position(&sh->node, -6, -4);
+		}
+		t->thumb_buf = wlr_scene_buffer_create(t->thumb, t->last_buffer);
+		t->thumb_src = t->last_buffer;
+		struct wlr_buffer *ib = gs_app_icon_render(t->xdg_toplevel->app_id, 22, 2.0f);
+		if (ib) {
+			struct wlr_scene_buffer *badge = wlr_scene_buffer_create(t->thumb, ib);
+			wlr_buffer_drop(ib);
+			if (badge) {
+				wlr_scene_buffer_set_dest_size(badge, 22, 22);
+				wlr_scene_node_set_position(&badge->node, (int)w - 15, (int)h - 15);
+			}
+		}
+		wlr_log(WLR_INFO, "dock thumbnail: %s at %d,%d %dx%d", t->xdg_toplevel->app_id ? t->xdg_toplevel->app_id : "?",
+			x, y, (int)w, (int)h);
+	} else if (t->thumb_src != t->last_buffer && t->thumb_buf) {
+		wlr_scene_buffer_set_buffer(t->thumb_buf, t->last_buffer);
+		t->thumb_src = t->last_buffer;
+	}
+	if (t->thumb_buf) {
+		double sc = (double)t->last_buffer->width / t->last_w;
+		struct wlr_fbox src = { geo->x * sc, geo->y * sc, gw * sc, gh * sc };
+		if (geo->width <= 0) {
+			src = (struct wlr_fbox){ 0, 0, t->last_buffer->width, t->last_buffer->height };
+		}
+		wlr_scene_buffer_set_source_box(t->thumb_buf, &src);
+		wlr_scene_buffer_set_dest_size(t->thumb_buf, (int)w, (int)h);
+		wlr_scene_buffer_set_corner_radii(t->thumb_buf, corner_radii_all(5));
+	}
+	wlr_scene_node_set_position(&t->thumb->node, x, y);
+	schedule_frames(t->server);
+}
+
+static void genie_done(struct gs_closing *c) {
+	struct gs_toplevel *t = c->owner;
+	if (t == NULL) {
+		return;
+	}
+	if (c->kind == 2) { /* out of the Dock: now the real window */
+		t->genie_hidden = false;
+		update_toplevel_visual(t, now_ms());
+	} else if (c->kind == 1) { /* landed in the Dock: its thumbnail takes over */
+		t->thumb_after = 0;
+		thumb_update(t);
+	}
+}
+
+/* A window going away: genie pictures that would tell it they're done forget it */
+static void genie_forget(struct gs_toplevel *t) {
+	struct gs_closing *c;
+	wl_list_for_each(c, &t->server->closing, link) {
+		if (c->owner == t) {
+			c->owner = NULL;
+		}
+	}
+	t->genie_hidden = false;
+	t->genie_open_pending = false;
+	thumb_destroy(t);
+}
+
+/* Minimise: pour into the Dock, where the window stays as a thumbnail */
+static bool minimize_genie(struct gs_toplevel *t) {
+	double cx, cy, size, mx, my;
+	trash_spot_ex(t->server, toplevel_output(t), &cx, &cy, &size, &mx, &my);
+	struct gs_closing *c = genie_start(t, mx, my - size * 0.3, size * 0.9, false, 0, false, 1);
+	if (c == NULL) {
+		return false;
+	}
+	t->thumb_after = now_ms() + c->anim.duration_ms;
+	return true;
+}
+
+/* Restore or open: pour out of a box in the Dock (or the icon tapped) into the window's place */
+static bool open_genie(struct gs_toplevel *t, struct wlr_box from) {
+	if (from.width <= 0 || t->last_buffer == NULL || frame_w(t) <= 0) {
+		return false;
+	}
+	t->genie_hidden = false; /* measure where it will be */
+	struct gs_closing *c = genie_start(t, from.x + from.width / 2.0, from.y + from.height * 0.35,
+		from.width * 0.8, false, 0, true, 2);
+	if (c == NULL) {
+		return false;
+	}
+	t->genie_hidden = true;
+	update_toplevel_visual(t, now_ms());
+	return true;
+}
+
 /* An app that didn't close after all (it asked "Save changes?") comes back out of the bin */
 static int bin_timer_tick(void *data) {
 	struct gs_server *server = data;
 	double now = now_ms();
 	struct gs_toplevel *t;
 	wl_list_for_each(t, &server->toplevels, link) {
+		if (t->genie_open_pending && now - t->genie_pending_at > 1000) {
+			t->genie_open_pending = false;
+			t->genie_hidden = false;
+			gs_anim_start(&t->open, now, anim_ms(OPEN_MS));
+			update_toplevel_visual(t, now);
+		}
 		if (t->binned && t->mapped && now - t->binned_at > 3000) {
 			t->binned = false;
 			gs_anim_start(&t->open, now, anim_ms(OPEN_MS));
@@ -2576,6 +2794,7 @@ static void toplevel_unmap(struct wl_listener *listener, void *data) {
 	bool card = t->in_overview;
 	t->in_overview = false;
 	ov_chrome_destroy(t);
+	genie_forget(t);
 	if (server->edge_t == t) {
 		server->edge_t = NULL;
 	}
@@ -4197,6 +4416,17 @@ static void press_at(struct gs_server *server, double lx, double ly) {
 	if (menu_press(server, lx, ly)) {
 		return;
 	}
+	{ /* a minimised window's picture in the Dock (drawn here, over the Dock): bring it back */
+		struct gs_toplevel *m;
+		wl_list_for_each(m, &server->toplevels, link) {
+			struct wlr_box *r = &m->dock_rect;
+			if (m->thumb && lx >= r->x && lx < r->x + r->width && ly >= r->y && ly < r->y + r->height) {
+				focus_toplevel(m);
+				shell_ipc("shell haptic tick");
+				return;
+			}
+		}
+	}
 	tooltip_hide(server);
 	struct gs_hit hit = hit_test(server, lx, ly);
 	if (server->overview) { /* a close button, the bin, a card - by where cards sit, not by what's drawn on top:
@@ -5457,6 +5687,7 @@ int main(int argc, char *argv[]) {
 	wlr_scene_rect_set_corner_radii(server.snap_preview, corner_radii_all(CORNER_RADIUS));
 	wlr_scene_node_set_enabled(&server.snap_preview->node, false);
 	server.layers.top = wlr_scene_tree_create(&server.scene->tree);
+	server.layers.docked = wlr_scene_tree_create(&server.scene->tree); /* minimised windows' Dock thumbnails */
 	server.layers.overlay = wlr_scene_tree_create(&server.scene->tree);
 	server.lock_tree = wlr_scene_tree_create(&server.scene->tree);
 	server.fade_rect = wlr_scene_rect_create(&server.scene->tree, 0, 0, (float[4]){ 0, 0, 0, 1 });
