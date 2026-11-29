@@ -3,6 +3,7 @@ on:
   schedule:
     - cron: "00 07 * * *" # daily, after Bazzite's own builds
   push:
+    branches: [main]   # work branches (redesign) don't build images; they get the shell tests only
     paths-ignore:
       - "**.md"
       - "tests/**"
