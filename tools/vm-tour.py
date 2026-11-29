@@ -117,15 +117,19 @@ def main():
         time.sleep(1.5)
     time.sleep(3)
     q.shot(out, "06-terminal")
-    # Settings, page by page
+    # Settings, page by page: a loop in the terminal opens each page for 14 s (the terminal gets the focus
+    # back in between); a picture of each
     pages = ["wifi", "appearance", "wallpaper", "display", "notifications", "lock", "privacy", "keyboard",
              "buttons", "game", "apps", "battery", "update", "problems", "about"]
+    q.type("clear; (for p in " + " ".join(pages) + "; do gosaab-settings $p & sleep 14; "
+           "pkill -f gosaab-settings; sleep 2; done) &\n")
+    t0 = time.time()
     for i, page in enumerate(pages):
-        q.type(f"gosaab-settings {page} &\n")
-        time.sleep(7 if i == 0 else 4)
+        wait = t0 + i * 16 + 12 - time.time()
+        if wait > 0:
+            time.sleep(wait)
         q.shot(out, f"07-settings-{i:02d}-{page}")
-        q.keys("meta_l", "q")  # closes Settings (into the bin)
-        time.sleep(2)
+    time.sleep(max(0, t0 + len(pages) * 16 + 2 - time.time()))
     # windows: open two apps, recent apps, minimise into the Dock, full screen
     q.type("foot -T Second & nautilus & \n")
     time.sleep(6)

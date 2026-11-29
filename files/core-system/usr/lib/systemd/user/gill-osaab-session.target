@@ -1,0 +1,9 @@
+[Unit]
+Description=Gill(OS) desktop session
+Documentation=man:systemd.special(7)
+# what portals (file pickers, screen sharing, app settings) and other session services wait for: without
+# it xdg-desktop-portal failed ("Dependency failed") and Flatpak apps got Windows-style buttons
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target
+StopWhenUnneeded=no

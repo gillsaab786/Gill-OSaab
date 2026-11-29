@@ -3,6 +3,7 @@
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP \
   XDG_SESSION_TYPE QT_QPA_PLATFORM 2>/dev/null || \
   systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+systemctl --user start gill-osaab-session.target 2>/dev/null & # graphical-session.target: portals etc.
 WALL=/usr/share/wallpapers/GillOSaab/contents/images_dark/3840x2160.png
 [ -f "$HOME/.config/gill-osaab/wallpaper" ] && WALL=$(cat "$HOME/.config/gill-osaab/wallpaper")
 swaybg -i "$WALL" -m fill &

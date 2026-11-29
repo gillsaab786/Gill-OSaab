@@ -36,8 +36,17 @@ jobs:
           cat parts/*.part-* | xz -dc > disk.raw
           rm -rf parts
           ls -l disk.raw
-      - name: Journal to the serial port (warnings and errors)
+      - name: Journal to the serial port (warnings and errors), room to install apps
         run: |
+          # like a 64 GB stick: the published image is shrunk to what's used (+2 GB)
+          truncate -s +40G disk.raw
+          sudo apt-get install -y -qq gdisk cloud-guest-utils btrfs-progs >/dev/null
+          sudo sgdisk -e disk.raw >/dev/null
+          dev=$(sudo losetup -fP --show disk.raw)
+          root=$(lsblk -lnpo NAME,FSTYPE "$dev" | awk '$2=="btrfs"{print $1}' | head -1)
+          sudo growpart "$dev" "${root##*p}" || true
+          mkdir -p mnt && sudo mount "$root" mnt && sudo btrfs filesystem resize max mnt >/dev/null && sudo umount mnt
+          sudo losetup -d "$dev"
           dev=$(sudo losetup -fP --show disk.raw)
           sudo partprobe "$dev" 2>/dev/null || true
           lsblk "$dev"
