@@ -4416,6 +4416,17 @@ static void press_at(struct gs_server *server, double lx, double ly) {
 	if (menu_press(server, lx, ly)) {
 		return;
 	}
+	{ /* a minimised window's picture in the Dock (drawn here, over the Dock): bring it back */
+		struct gs_toplevel *m;
+		wl_list_for_each(m, &server->toplevels, link) {
+			struct wlr_box *r = &m->dock_rect;
+			if (m->thumb && lx >= r->x && lx < r->x + r->width && ly >= r->y && ly < r->y + r->height) {
+				focus_toplevel(m);
+				shell_ipc("shell haptic tick");
+				return;
+			}
+		}
+	}
 	tooltip_hide(server);
 	struct gs_hit hit = hit_test(server, lx, ly);
 	if (server->overview) { /* a close button, the bin, a card - by where cards sit, not by what's drawn on top:

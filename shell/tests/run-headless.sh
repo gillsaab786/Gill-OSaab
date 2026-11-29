@@ -693,7 +693,7 @@ EOF8
     echo "tap $((TH[0] + TH[2] / 2)) $((TH[1] + TH[3] / 2))" >>"$CLICKS"; sleep 0.25; shot 42c-restore-genie; sleep 1.0
     check "tapping it brings the window back out of the Dock" "grep -q 'restore .* out of its Dock picture' \"$OUT/gosaab-wm-shell.log\""
   fi
-  pkill -f "Minimise me"; sleep 0.5
+  pkill -f "Minimise me"; echo touchreset >>"$CLICKS"; sleep 0.8 # Mac-size buttons again
   # X11 apps through xwayland-satellite get the same title bars
   if [ -s "$XDG_RUNTIME_DIR/gosaab-wm.display" ] && command -v xclock >/dev/null; then
     pkill foot; sleep 1
