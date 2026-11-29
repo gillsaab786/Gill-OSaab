@@ -23,11 +23,15 @@ Scope {
     }
 
     FileView {
+        id: jobFile
         path: act.home + "/.cache/gill-osaab/activity.json"
         watchChanges: true
         onFileChanged: reload()
         onLoaded: { try { act.job = JSON.parse(text()) } catch (e) {} }
+        onLoadFailed: act.job = ({ title: "", items: [] })
     }
+    // a watch only works on a file that exists: look again now and then (it appears when setup starts)
+    Timer { interval: 3000; repeat: true; running: true; onTriggered: jobFile.reload() }
 
     // browser downloads: files still arriving (.crdownload/.part) and the newest finished ones
     FolderListModel {
