@@ -351,12 +351,25 @@ class SettingsApp(unittest.TestCase):
 
     def test_every_page_builds(self):
         w = self.gs.Settings(FakeBackend())
-        self.assertEqual(w.stack.count(), 18)
-        titles = [w.nav.item(i).text() for i in range(w.nav.count())]
-        self.assertEqual([t.split(" (")[0] for t in titles[-5:]], ["System Update", "Translation Update", "Drivers Update", "Problems", "About"])
-        for i in range(14):
-            w.nav.setCurrentRow(i)
+        self.assertEqual(w.stack.count(), len(self.gs.LAYOUT))
+        titles = [w.nav.item(i).text() for i in range(w.nav.count()) if w.nav.item(i).text()]
+        self.assertEqual([t.split(" (")[0] for t in titles[-3:]], ["Software Update", "Problems", "About"])
+        self.assertEqual(titles[:4], ["Wi-Fi & Bluetooth", "VPN & Cloud", "Appearance", "Wallpaper & Desktop"])
+        for i, page in enumerate(w.pages):
+            w.nav.setCurrentItem(page.nav_item)
             self.assertEqual(w.stack.currentIndex(), i)
+        # every section of the old pages found a home: nothing was lost in the reorganisation
+        wanted = {("Software Update", "firmware and bios"), ("Lock Screen & Login", "face unlock"),
+                  ("Keyboard & Touch", "on-screen keyboard"), ("Wallpaper & Desktop", "live wallpapers"),
+                  ("Display & Text Size", "display"), ("Privacy & Security", "secure boot"), ("Apps", "windows apps")}
+        for title, section in wanted:
+            page = next(p for p in w.pages if p.title == title)
+            self.assertIn(section, page.keywords, (title, section))
+        # clicking a divider does nothing
+        div = next(i for i in range(w.nav.count()) if w.nav.item(i).data(self.gs.Qt.UserRole) == "divider")
+        before = w.stack.currentIndex()
+        w.nav.setCurrentRow(div)
+        self.assertEqual(w.stack.currentIndex(), before)
 
     def test_game_mode_page(self):
         w = self.gs.Settings(FakeBackend())
@@ -437,11 +450,14 @@ class SettingsUpdates(unittest.TestCase):
         w = self.gs.Settings(FakeBackend())
         w.search.setText("bios")
         visible = [w.nav.item(i).text() for i in range(w.nav.count()) if not w.nav.item(i).isHidden()]
-        self.assertIn("Drivers Update", visible)
+        self.assertIn("Software Update", visible)
         self.assertNotIn("Appearance", visible)
         w.search.setText("")
         self.assertTrue(all(not w.nav.item(i).isHidden() for i in range(w.nav.count())
                             if w.nav.item(i).text() != "Controller Lights"))  # ROG Ally only
+        w.search.setText("tdp")
+        visible = [w.nav.item(i).text() for i in range(w.nav.count()) if not w.nav.item(i).isHidden()]
+        self.assertEqual(visible[0], "Game Mode")
 
 
 if __name__ == "__main__":
@@ -517,10 +533,11 @@ class NewPages(unittest.TestCase):
     def test_control_centre_opens_the_right_page(self):
         w = self.gs.Settings(FakeBackend())
         for want, title in [("wifi", "Wi-Fi & Bluetooth"), ("bluetooth", "Wi-Fi & Bluetooth"), ("game", "Game Mode"),
-                            ("keyboard", "Appearance"), ("screen-off", "Screen Off"), ("notifications", "Notifications"),
-                            ("glasses", "Glasses"), ("vpn", "VPN & Cloud")]:
+                            ("keyboard", "Keyboard & Touch"), ("screen-off", "Lock Screen & Login"),
+                            ("notifications", "Notifications & Focus"), ("glasses", "Glasses"), ("vpn", "VPN & Cloud"),
+                            ("drivers", "Software Update"), ("about", "About"), ("folders", "Privacy & Security")]:
             self.assertTrue(w.open_page(want), want)
-            self.assertEqual(self.gs.PAGES[w.nav.currentRow()][0], title, want)
+            self.assertEqual(w.pages[w.stack.currentIndex()].title, title, want)
 
     def test_on_screen_keyboard_options(self):
         b = FakeBackend()

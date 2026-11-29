@@ -1176,7 +1176,26 @@ class Page(QScrollArea):
         h = QLabel(title)
         h.setObjectName("pageTitle")
         self.lay.addWidget(h)
+        self.heading = h
+        self.sections = {}  # section label (lower case) -> its box, for regrouping pages
         self.setWidget(body)
+
+    def blocks(self):
+        """This page's content in order as [(section label or None, [widgets])]: each section with
+        the buttons and lists added after it; content before the first section is (None, ...)."""
+        names = {id(box): name for name, box in self.sections.items()}
+        out = []
+        for i in range(self.lay.count()):
+            w = self.lay.itemAt(i).widget()
+            if w is None or w is self.heading:
+                continue
+            if id(w) in names:
+                out.append((names[id(w)], [w]))
+            elif out:
+                out[-1][1].append(w)
+            else:
+                out.append((None, [w]))
+        return out
 
     def section(self, label, rows, note=""):
         """Add a titled card of rows; returns its container (hide it to hide the whole section)."""
@@ -1201,6 +1220,8 @@ class Page(QScrollArea):
             n.setWordWrap(True)
             bl.addWidget(n)
         self.lay.addWidget(box)
+        if label:
+            self.sections.setdefault(label.lower(), box)
         return box
 
     def button(self, text, primary=False):
@@ -1254,8 +1275,47 @@ def parse_bt_devices(out):
     return devs
 
 
+# How Settings is organised (macOS-style groups). Each page is built from sections of the pages the
+# builders make: (builder page, section label) or (builder page, None) for all of it. A divider in
+# the sidebar comes before pages marked True.
+LAYOUT = [
+    ("Wi-Fi & Bluetooth", "#0A84FF", "wifi", "W", False, [("Wi-Fi & Bluetooth", None)]),
+    ("VPN & Cloud", "#5E5CE6", "globe", "V", False, [("VPN & Cloud", None)]),
+    ("Appearance", "#1FB6C9", "palette", "A", True,
+     [("Appearance", "theme"), ("Appearance", "icon & widget style"), ("Appearance", "liquid glass")]),
+    ("Wallpaper & Desktop", "#64D2FF", "layers", "D", False,
+     [("Appearance", "wallpaper"), ("Appearance", "live wallpapers"), ("Appearance", "desktop widgets"),
+      ("Appearance", "dock"), ("Appearance", "spotlight")]),
+    ("Display & Text Size", "#0A84FF", "chip", "T", False, [("Appearance", "display")]),
+    ("Notifications & Focus", "#FF453A", "bell", "N", True, [("Notifications", None)]),
+    ("Lock Screen & Login", "#8E8E93", "moon", "L", False,
+     [("Screen Off", None), ("Apps & Security", "face unlock"), ("Apps & Security", "fingerprint")]),
+    ("Privacy & Security", "#5E5CE6", "shield", "P", False,
+     [("Apps & Security", "security checkup"), ("Apps & Security", "encrypt your files"),
+      ("Apps & Security", "encryption"), ("Apps & Security", "secure boot"), ("App Folders", None)]),
+    ("Keyboard & Touch", "#8E8E93", "keyboard", "K", True,
+     [("Appearance", "on-screen keyboard"), ("Appearance", "keyboard"), ("Appearance", "touchpad"),
+      ("Appearance", "touch screen"), ("Appearance", "feedback")]),
+    ("Buttons & Shortcuts", "#FF9F0A", "keyboard", "B", False, [("Buttons & Shortcuts", None)]),
+    ("Game Mode", "#32D74B", "gamepad", "G", True, [("Game Mode", None)]),
+    ("Controller Lights", "#FF375F", "lights", "L", False, [("Controller Lights", None)]),
+    ("Glasses", "#FF9F0A", "glasses", "X", False, [("Glasses", None)]),
+    ("Apps", "#BF5AF2", "plus", "A", True,
+     [("Apps & Security", "windows apps"), ("Apps & Security", "android apps"), ("Optional Features", None)]),
+    ("Battery & Device", "#30D158", "chip", "D", False, [("Device", None)]),
+    ("Software Update", "#0A84FF", "update", "U", True,
+     [("System Update", None), ("Translation Update", None), ("Drivers Update", None)]),
+    ("Problems", "#FF453A", "warning", "!", False, [("Problems", None)]),
+    ("About", "#8E8E93", "info", "i", False, [("About", None)]),
+]
+# old page names (links, `gosaab-settings <name>`, tests) -> where that content lives now
+MOVED = {"Apps & Security": "Privacy & Security", "App Folders": "Privacy & Security", "Device": "Battery & Device",
+         "Screen Off": "Lock Screen & Login", "Notifications": "Notifications & Focus",
+         "Optional Features": "Apps", "System Update": "Software Update", "Translation Update": "Software Update",
+         "Drivers Update": "Software Update"}
+
 PAGES = [
-    # title, tile colour, glyph (drawn by draw_glyph), letter. Updates and Problems sit at the bottom.
+    # the pages the builders make (each becomes sections of the LAYOUT pages above)
     ("Wi-Fi & Bluetooth", "#0A84FF", "wifi", "W"),
     ("Device", "#30D158", "chip", "D"),
     ("Apps & Security", "#5E5CE6", "shield", "S"),
@@ -1313,6 +1373,7 @@ class Settings(QMainWindow):
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # no stray scroll bar under the list
         self.nav.setVerticalScrollMode(QListWidget.ScrollPerPixel)  # smooth, like macOS
         sl.addWidget(self.search)
+        sl.addWidget(self.me_card())
         sl.addWidget(self.nav, 1)
 
         self.stack = QStackedWidget()
@@ -1324,27 +1385,102 @@ class Settings(QMainWindow):
                     self.page_vpn_cloud, self.page_glasses, self.page_notifications, self.page_screen,
                     self.page_appearance, self.page_gamemode, self.page_lights, self.page_shortcuts, self.page_optional,
                     self.page_updates, self.page_translation, self.page_drivers, self.page_problems, self.page_about]
+        built = {}
+        for (name, _c, _g, _l), builder in zip(PAGES, builders):
+            built[name] = builder()
         self.pages = []
-        for (name, color, glyph, letter), builder in zip(PAGES, builders):
-            item = QListWidgetItem(tile_icon(color, glyph, letter), name)
-            item.setSizeHint(QSize(220, 44))
+        for title, color, glyph, letter, divider, parts in LAYOUT:
+            page = self.compose(title, parts, built)
+            if divider and self.nav.count():
+                gap = QListWidgetItem()
+                gap.setFlags(Qt.NoItemFlags)
+                gap.setSizeHint(QSize(200, 12))
+                gap.setData(Qt.UserRole, "divider")
+                self.nav.addItem(gap)
+            item = QListWidgetItem(tile_icon(color, glyph, letter), title)
+            item.setSizeHint(QSize(220, 36))
+            item.setData(Qt.UserRole, len(self.pages))
             self.nav.addItem(item)
-            page = builder()
+            page.nav_item = item
+            if title == "Problems" and getattr(self, "problem_count", None) is not None:
+                item.setText(f"Problems ({self.problem_count})")
             self.pages.append(page)
             self.stack.addWidget(page)
+        for old in built.values():
+            old.deleteLater()
         # pages for hardware this PC doesn't have stay out of the list (and out of search)
         self.unavailable = set() if self.backend.lights_status().get("ally") else {"Controller Lights"}
-        for i, page in enumerate(self.pages):
-            self.nav.item(i).setHidden(page.title in self.unavailable)
-        self.nav.currentRowChanged.connect(self.show_page)
-        self.nav.setCurrentRow(0)
+        for page in self.pages:
+            page.nav_item.setHidden(page.title in self.unavailable)
+        self.nav.currentRowChanged.connect(self.on_nav_row)
+        self.go_to(self.pages[0].title)
         self.refresh()
+
+    def me_card(self):
+        """Who's signed in and on what, at the top of the sidebar (like the Apple Account row)."""
+        import pwd as _pwd
+        try:
+            ent = _pwd.getpwuid(os.getuid())
+            name = (ent.pw_gecos.split(",")[0] or ent.pw_name).strip() or ent.pw_name
+        except (KeyError, OSError):
+            name = os.environ.get("USER", "You")
+        m = self.hw.get("model") if isinstance(self.hw, dict) else None
+        model = (m.get("name") if isinstance(m, dict) else m) or "This PC"
+        box = QWidget()
+        box.setObjectName("me")
+        h = QHBoxLayout(box)
+        h.setContentsMargins(6, 2, 6, 4)
+        h.setSpacing(10)
+        av = QLabel(name[:1].upper())
+        av.setFixedSize(38, 38)
+        av.setAlignment(Qt.AlignCenter)
+        av.setStyleSheet(f"background: {ACCENT.name()}; color: {'#0b1a12' if ACCENT.lightness() > 150 else '#ffffff'}; "
+                         "border-radius: 19px; font-weight: 700; font-size: 13pt;")
+        txt = QVBoxLayout()
+        txt.setSpacing(0)
+        a, b = QLabel(name), QLabel(str(model))
+        a.setObjectName("meName")
+        b.setObjectName("meSub")
+        txt.addWidget(a)
+        txt.addWidget(b)
+        h.addWidget(av)
+        h.addLayout(txt, 1)
+        return box
+
+    def compose(self, title, parts, built):
+        """A Settings page made of sections taken from the builder pages (see LAYOUT)."""
+        page = Page(title)
+        for n, (src, label) in enumerate(parts):
+            old = built.get(src)
+            if old is None:
+                continue
+            blocks = old.blocks() if label is None else [b for b in old.blocks() if b[0] == label]
+            if label is None and len(parts) > 1 and blocks and src != title and (n > 0 or blocks[0][0] is None):
+                sub = QLabel({"Translation Update": "Windows, Android & Linux apps", "System Update": "Gill(OS)",
+                              "Drivers Update": "Drivers & firmware"}.get(src, src))
+                sub.setObjectName("subTitle")
+                page.lay.addWidget(sub)
+            for _name, widgets in blocks:
+                for w in widgets:
+                    old.lay.removeWidget(w)
+                    page.lay.addWidget(w, 0, Qt.AlignLeft) if isinstance(w, QPushButton) else page.lay.addWidget(w)
+            page.keywords += [k for k in old.keywords if k != src.lower()] if label is None else []
+        page.keywords += [lab.text().lower() for lab in page.findChildren(QLabel) if lab.text()]
+        page.finish()
+        return page
+
+    def on_nav_row(self, row):
+        item = self.nav.item(row)
+        if item is None or item.data(Qt.UserRole) == "divider":
+            return
+        self.show_page(int(item.data(Qt.UserRole)))
 
     # -------------------------------------------------------- navigation
     def go_to(self, title):
-        for i, page in enumerate(self.pages):
+        title = MOVED.get(title, title)
+        for page in self.pages:
             if page.title == title:
-                self.nav.setCurrentRow(i)
+                self.nav.setCurrentItem(page.nav_item)
                 return
 
     def show_page(self, index):
@@ -1366,13 +1502,18 @@ class Settings(QMainWindow):
     def filter_pages(self, text):
         text = text.strip().lower()
         first = None
-        for i, page in enumerate(self.pages):
+        for page in self.pages:
             match = page.title not in self.unavailable and (not text or any(text in k for k in page.keywords))
-            self.nav.item(i).setHidden(not match)
+            page.nav_item.setHidden(not match)
             if match and first is None:
-                first = i
-        if first is not None and self.nav.item(self.nav.currentRow()).isHidden():
-            self.nav.setCurrentRow(first)
+                first = page
+        for i in range(self.nav.count()):  # dividers only between pages when not searching
+            it = self.nav.item(i)
+            if it.data(Qt.UserRole) == "divider":
+                it.setHidden(bool(text))
+        cur = self.nav.currentItem()
+        if first is not None and (cur is None or cur.isHidden()):
+            self.nav.setCurrentItem(first.nav_item)
 
     # -------------------------------------------------------- helpers
     def switch(self, filename, key, default=True, enabled=True):
@@ -1589,9 +1730,11 @@ class Settings(QMainWindow):
             lab.setObjectName("bad" if it["kind"] in ("security", "crash", "missing-driver") else "note")
             rows.append(Row(it["title"], it["detail"][:300], lab))
         self.problems_lay.addWidget(Card(rows))
-        nav = self.nav.item([t for t, *_ in PAGES].index("Problems")) if hasattr(self, "nav") and self.nav.count() > 0 else None
-        if nav:
-            nav.setText(f"Problems ({len(items)})")
+        page = next((pg for pg in getattr(self, "pages", []) if pg.title == "Problems"), None)
+        if page is not None:
+            page.nav_item.setText(f"Problems ({len(items)})")
+        else:
+            self.problem_count = len(items)  # set on the sidebar once it exists
 
     def copy_report(self, button):
         QApplication.clipboard().setText(self.backend.problem_report())
@@ -1815,16 +1958,23 @@ class Settings(QMainWindow):
         return p
 
     PAGE_ALIASES = {"wifi": "Wi-Fi & Bluetooth", "bluetooth": "Wi-Fi & Bluetooth", "network": "Wi-Fi & Bluetooth",
-                    "game": "Game Mode", "keyboard": "Appearance", "dark": "Appearance", "focus": "Notifications",
-                    "display": "Appearance"}
+                    "game": "Game Mode", "keyboard": "Keyboard & Touch", "dark": "Appearance",
+                    "focus": "Notifications & Focus", "notifications": "Notifications & Focus",
+                    "display": "Display & Text Size", "screenoff": "Lock Screen & Login", "lock": "Lock Screen & Login",
+                    "face": "Lock Screen & Login", "wallpaper": "Wallpaper & Desktop", "vpn": "VPN & Cloud",
+                    "security": "Privacy & Security", "apps": "Apps", "battery": "Battery & Device",
+                    "update": "Software Update", "updates": "Software Update", "drivers": "Software Update"}
 
     def open_page(self, want):
         """gosaab-settings wifi | bluetooth | vpn | game | screen-off | keyboard | glasses | about ..."""
         norm = lambda t: "".join(ch for ch in t.lower() if ch.isalnum())  # noqa: E731
         target = self.PAGE_ALIASES.get(norm(want), "")
-        for i, page in enumerate(PAGES):
-            if (target and page[0] == target) or (not target and norm(want).rstrip("s") in norm(page[0])):
-                self.nav.setCurrentRow(i)
+        if not target:  # an old page name ("folders" was App Folders)
+            target = next((new for old, new in MOVED.items()
+                           if norm(old) == norm(want) or norm(want).rstrip("s") in norm(old)), "")
+        for page in self.pages:
+            if (target and page.title == target) or (not target and norm(want).rstrip("s") in norm(page.title)):
+                self.nav.setCurrentItem(page.nav_item)
                 return True
         return False
 
@@ -2160,10 +2310,10 @@ class Settings(QMainWindow):
             Row("Google Play sign-in", "One time: registers this PC with Google so Play Store can sign in. "
                 "Copies the ID and opens Google's page for you.", register),
         ])
-        self.security_section(p)
         win = QPushButton("Get Windows apps (Bottles)…")
         win.clicked.connect(lambda: self.backend.run(["flatpak", "run", "com.usebottles.bottles"], wait=False))
-        p.lay.addWidget(win)
+        p.lay.addWidget(win, 0, Qt.AlignLeft)
+        self.security_section(p)
         p.finish()
         return p
 
@@ -2415,7 +2565,7 @@ class Settings(QMainWindow):
         self.amoled_switch.toggled.connect(set_amoled)
         self.accent_picker = picker([(c, ColorDot(c, n)) for c, n in ACCENTS], ap.get("accent", DEFAULT_ACCENT),
                                     lambda c: (self.backend.set_appearance("accent", c), apply_accent(c)), 4)
-        p.section("Appearance", [
+        p.section("Theme", [
             Row("", "", self.mode_picker),
             Row("Accent colour", "Buttons, switches and selections.", self.accent_picker),
             Row("AMOLED black", "With Dark: true black backgrounds, black glass panels and the Tide Black "
@@ -2437,6 +2587,8 @@ class Settings(QMainWindow):
             Row("Glass", "Clear lets the wallpaper show through. Tinted is frostier and easier to read.", self.glass_seg),
             Row("Show menu bar background", "Off: the menu bar floats clear over the wallpaper.", self.menubar_switch),
         ])
+        reset = p.button("Apply Gill(OS) look (top bar + dock)")
+        reset.clicked.connect(self.apply_look)
 
         self.dock_zoom = segmented([("off", "Off"), ("small", "Small"), ("medium", "Medium"), ("large", "Large")],
                                    ap.get("dockMagnification", "medium"),
@@ -2564,8 +2716,6 @@ class Settings(QMainWindow):
                                        kl.get("level", "off"), self.backend.set_kbd_light)
             p.section("Keyboard", [Row("Keyboard light", "Brightness of the keys' backlight. Kept after a restart.",
                                        self.kbd_light)])
-        reset = p.button("Apply Gill(OS) look (top bar + dock)")
-        reset.clicked.connect(self.apply_look)
         p.finish()
         return p
 
@@ -3191,19 +3341,22 @@ class Settings(QMainWindow):
 
 
 STYLE = """
-QMainWindow, #page { background: #1c1c1f; }
+QMainWindow, #page { background: #14151b; }
 QWidget { color: #ececf1; font-family: Inter, 'Noto Sans', sans-serif; font-size: 10.5pt; }
-#side { background: #161618; }
-#search { background: #26262a; border: none; border-radius: 10px; padding: 7px 12px; color: #ececf1; }
-#search:focus { background: #2e2e33; }
+#side { background: #18191f; border-right: 1px solid #23242b; }
+#search { background: #24252c; border: none; border-radius: 10px; padding: 7px 12px; color: #ececf1; }
+#search:focus { background: #2b2c34; }
+#me { background: transparent; }
+#meName { font-weight: 600; } #meSub { color: #9a9aa4; font-size: 8.5pt; }
 #nav { background: transparent; border: none; outline: 0; }
-#nav::item { border-radius: 10px; padding: 4px 8px; margin: 1px 0; color: #e2e2e8; }
-#nav::item:selected { background: #2c2c31; color: #ffffff; }
-#nav::item:hover:!selected { background: #222226; }
+#nav::item { border-radius: 9px; padding: 2px 8px; margin: 1px 0; color: #e2e2e8; }
+#nav::item:selected { background: #1fb6c9; color: #fffffe; }
+#nav::item:hover:!selected { background: #23242b; }
+#subTitle { font-size: 15pt; font-weight: 700; margin-top: 18px; }
 #pageTitle { font-size: 22pt; font-weight: 700; margin-bottom: 4px; }
 #sectionLabel { color: #8e8e98; font-size: 8.5pt; font-weight: 600; letter-spacing: 1px; margin-left: 6px; }
-#card { background: #26262a; border-radius: 14px; }
-#divider { background: #34343a; margin-left: 16px; }
+#card { background: #23242b; border: 1px solid #2c2d35; border-radius: 14px; }
+#divider { background: #2f3038; margin-left: 16px; }
 #rowTitle { font-weight: 500; }
 #rowSubtitle, #note { color: #9a9aa4; font-size: 9pt; }
 #note { margin-left: 6px; }
@@ -3234,8 +3387,9 @@ QSpinBox { background: #34343a; color: #f2f2f7; border: none; border-radius: 9px
 QSlider::groove:horizontal { height: 6px; background: #3a3a40; border-radius: 3px; }
 QSlider::sub-page:horizontal { background: #1fb6c9; border-radius: 3px; }
 QSlider::handle:horizontal { background: #ffffff; width: 22px; height: 22px; margin: -8px 0; border-radius: 11px; }
-QScrollBar:vertical { width: 8px; background: transparent; }
-QScrollBar::handle:vertical { background: #44444a; border-radius: 4px; }
+QScrollBar:vertical { width: 6px; background: transparent; margin: 4px 1px; }
+QScrollBar::handle:vertical { background: rgba(255, 255, 255, 0.16); border-radius: 3px; min-height: 30px; }
+QScrollBar::handle:vertical:hover { background: rgba(255, 255, 255, 0.30); }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 QScrollBar:horizontal { height: 0; background: transparent; }
 """
@@ -3243,7 +3397,9 @@ QScrollBar:horizontal { height: 0; background: transparent; }
 
 # AMOLED black: window and sidebar pure black (pixels off), cards a hair above black with a fine
 # edge so the layout still reads, controls dark grey
-AMOLED_COLOURS = {"#1c1c1f": "#000000", "#161618": "#000000", "#26262a": "#0c0c0e", "#2e2e33": "#16161a",
+AMOLED_COLOURS = {"#14151b": "#000000", "#18191f": "#000000", "#23242b": "#0c0c0e", "#2c2d35": "#1d1d21",
+                  "#24252c": "#101013", "#2b2c34": "#16161a", "#2f3038": "#1b1b1f", "#23242b": "#0c0c0e",
+                  "#1c1c1f": "#000000", "#161618": "#000000", "#26262a": "#0c0c0e", "#2e2e33": "#16161a",
                   "#2c2c31": "#18181c", "#222226": "#101013", "#34343a": "#1b1b1f", "#2f2f34": "#17171a",
                   "#3a3a40": "#232328", "#3d3d44": "#26262b", "#2c2c30": "#101013", "#44444a": "#2a2a2f"}
 AMOLED_EXTRA = """
