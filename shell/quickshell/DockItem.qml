@@ -5,6 +5,9 @@ import Quickshell.Widgets
 // One app in the Dock.
 Item {
     id: item
+    // sits on the Dock's floor and grows upwards, like macOS (top-aligned in the row, icons grew
+    // downwards and the rest jumped up: the "zany" zoom)
+    anchors.bottom: parent ? parent.bottom : undefined
     property var entry: null       // DesktopEntry (may be null for unknown apps)
     property string appId: ""
     property var windows: []
