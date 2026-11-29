@@ -1,0 +1,62 @@
+#!/usr/bin/python3
+"""What Gill(OS) is downloading and installing, for the Activity panel (bottom right of the screen).
+
+  gosaab-activity set ID NAME STATE [PERCENT] [DETAIL]   STATE: waiting, active, done, failed
+  gosaab-activity title TEXT                             what the whole job is ("Setting up your apps")
+  gosaab-activity clear
+
+Kept in ~/.cache/gill-osaab/activity.json (the shell watches it).
+"""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+FILE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "gill-osaab" / "activity.json"
+
+
+def load():
+    try:
+        return json.loads(FILE.read_text())
+    except (OSError, ValueError):
+        return {"title": "", "items": []}
+
+
+def save(data):
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1))
+    tmp.replace(FILE)  # atomic: the shell never reads half a file
+
+
+def main(argv):
+    if not argv:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    data = load()
+    cmd = argv[0]
+    if cmd == "clear":
+        save({"title": "", "items": []})
+    elif cmd == "title" and len(argv) > 1:
+        data["title"] = argv[1]
+        save(data)
+    elif cmd == "set" and len(argv) >= 4:
+        iid, name, state = argv[1], argv[2], argv[3]
+        pct = int(float(argv[4])) if len(argv) > 4 and argv[4] not in ("", "-") else None
+        detail = argv[5] if len(argv) > 5 else ""
+        item = next((i for i in data["items"] if i.get("id") == iid), None)
+        if item is None:
+            item = {"id": iid}
+            data["items"].append(item)
+        item.update({"name": name, "state": state, "detail": detail, "updated": int(time.time())})
+        item["percent"] = 100 if state == "done" else (pct if pct is not None else item.get("percent", 0))
+        save(data)
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

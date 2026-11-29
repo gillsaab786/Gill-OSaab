@@ -4774,7 +4774,8 @@ static int edge_kind_at(struct gs_server *server, double lx, double ly) {
 	struct gs_output *o = output_at(server, lx, ly);
 	struct wlr_box full = full_area_of(server, o);
 	if (ly >= full.y + full.height - EDGE_BAND) {
-		return 1;
+		/* the bottom right corner: Activity (downloads and installs) */
+		return lx > full.x + full.width * 0.88 ? 7 : 1;
 	}
 	/* left and right edges, away from the corners: Android-style "back" */
 	if (ly > full.y + full.height * 0.12 && ly < full.y + full.height * 0.88) {
@@ -5059,6 +5060,14 @@ static void touch_move(struct gs_server *server, int32_t id, uint32_t time, doub
 		t->swipe_pull = pull;
 		update_toplevel_visual(t, now_ms());
 		schedule_frames(server);
+		return;
+	}
+	if (id == server->edge_id && server->edge_kind == 7) { /* up from the bottom right corner */
+		if (!server->edge_done && fi >= 0 && server->fingers[fi].y0 - ly > EDGE_TRIGGER) {
+			server->edge_done = true;
+			wlr_log(WLR_INFO, "swipe up from the corner: Activity");
+			shell_ipc("shell activity");
+		}
 		return;
 	}
 	if (id == server->edge_id) {
