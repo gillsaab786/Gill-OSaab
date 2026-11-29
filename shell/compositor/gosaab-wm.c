@@ -4557,8 +4557,16 @@ static void edge_action(struct gs_server *server, int kind) {
 
 #define CLOSE_PULL 0.38 /* of the screen's height: let go above this and the app goes into the bin */
 
-/* The app that follows a finger up from the bottom edge */
-static struct gs_toplevel *edge_app(struct gs_server *server) {
+/* The app that follows a finger up from the bottom edge: the front-most one above the finger (so either half
+ * of a split screen can be swiped away, and full-screen apps too), else the one in front */
+static struct gs_toplevel *edge_app(struct gs_server *server, double lx) {
+	struct gs_toplevel *t;
+	wl_list_for_each(t, &server->toplevels, link) { /* front-most first */
+		if (t->mapped && !t->minimized && !t->binned && t->ws == server->ws &&
+				lx >= t->tree->node.x && lx < t->tree->node.x + frame_w(t)) {
+			return t;
+		}
+	}
 	struct gs_toplevel *f = focused_toplevel(server);
 	if (f && f->mapped && !f->minimized && !f->binned && f->ws == server->ws) {
 		return f;
@@ -4650,7 +4658,7 @@ static void touch_press(struct gs_server *server, int32_t id, uint32_t time, dou
 			server->edge_id = id;
 			server->edge_kind = kind;
 			server->edge_done = false;
-			server->edge_t = kind == 1 && !server->overview ? edge_app(server) : NULL;
+			server->edge_t = kind == 1 && !server->overview ? edge_app(server, lx) : NULL;
 			return;
 		}
 	}
