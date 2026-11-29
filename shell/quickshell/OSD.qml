@@ -28,7 +28,7 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     mask: Region { item: osd.shown ? box : null } // the slider can be dragged while it shows
 
-    Timer { id: hide; interval: 1800; onTriggered: if (!drag.pressed) osd.shown = false }
+    Timer { id: hide; interval: 1800; onTriggered: if (!level.pressed) osd.shown = false }
 
     Process { id: runner }
     Process {
@@ -109,6 +109,7 @@ PanelWindow {
             color: Theme.text; font { family: Theme.font; pixelSize: 13; weight: Font.DemiBold }
         }
         BlockSlider { // the level as blocks with its percentage, like the classic Mac pop-up
+            id: level
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 18; rightMargin: 16; bottomMargin: 14 }
             height: 30
             value: Math.min(1, osd.level)

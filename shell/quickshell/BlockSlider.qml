@@ -12,6 +12,7 @@ Item {
     signal moved(real v)
     implicitHeight: 30
     activeFocusOnTab: true
+    readonly property bool pressed: drag.pressed // a pop-up holding it stays open while you drag
     readonly property int lit: muted ? 0 : Math.round(Math.max(0, Math.min(1, value)) * blocks)
 
     Row {
