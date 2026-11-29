@@ -423,7 +423,8 @@ EOFB
   fi
   foot -W 70x18 -T "Swipe me" -e sh -c 'sleep 300' & sleep 1.5
   echo "swipe 960 1078 960 420" >>"$CLICKS"; sleep 0.4; shot 42g-swipe-close; sleep 1.3
-  check "one finger up from the bottom, high enough: the app goes into the Trash" "[ \$(pgrep -c -x foot) -eq 0 ] && grep -q 'swipe up: closing' \"$OUT/gosaab-wm-chrome.log\""
+  check "one finger up from the bottom, high enough: the app is minimised into the Dock (still running)" "[ \$(pgrep -c -x foot) -eq 1 ] && grep -q 'swipe up: minimising' \"$OUT/gosaab-wm-chrome.log\""
+  pkill -x foot 2>/dev/null; sleep 0.5
   echo "swipe 700 300 700 600" >>"$CLICKS"; sleep 0.6
   check "swipe down on the desktop opens Control Centre" "grep -q 'desktop swipe down: Control Centre' \"$OUT/gosaab-wm-chrome.log\""
   # touchpad: three fingers up opens recent apps, up again puts them away

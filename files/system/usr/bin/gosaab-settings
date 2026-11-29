@@ -2856,8 +2856,8 @@ class Settings(QMainWindow):
         p.section("Touch screen", [Row("Big window buttons after a touch", "When you touch the screen, window "
                                        "buttons grow so fingers hit them easily, then shrink back to Mac size.",
                                        self.touch_buttons)],
-                  "Swipe up from the bottom edge for recent apps; keep going up and let go to close the app (it "
-                  "goes into the bin). In recent apps, flick a card up to close it. Swipe down on the desktop or "
+                  "Swipe up from the bottom edge for recent apps; keep going up and let go to minimise the app "
+                  "into the Dock. In recent apps, flick a card up to close it (it goes into the bin). Swipe down on the desktop or "
                   "from the top right for Control Centre, from the top left for notifications; from the left or "
                   "right edge to go back. The keyboard pops up when you tap a text box.")
         # on-screen keyboard: when it pops up by itself
