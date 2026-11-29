@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 from gosaab_common import ETC, is_on, read_conf  # noqa: E402
 
 from PySide6.QtCore import (QEasingCurve, QProcess, QPropertyAnimation, QRectF, QSize, Qt,  # noqa: E402
-                            Property, Signal)
+                            Property, QEvent, QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QProgressBar, QApplication, QButtonGroup, QComboBox, QFrame, QSlider,  # noqa: E402
                                QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QListWidget,
@@ -1249,10 +1249,23 @@ class Page(QScrollArea):
         self.lay = QVBoxLayout(body)
         self.lay.setContentsMargins(32, 26, 32, 26)
         self.lay.setSpacing(10)
+        head = QWidget()
+        hl = QHBoxLayout(head)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(12)
+        self.back = QPushButton("\u2039")  # round glass back button, like a phone's
+        self.back.setObjectName("back")
+        self.back.setFixedSize(38, 38)
+        self.back.setCursor(Qt.PointingHandCursor)
+        self.back.setToolTip("Back")
+        self.back.setAccessibleName("Back")
+        self.back.hide()
         h = QLabel(title)
         h.setObjectName("pageTitle")
-        self.lay.addWidget(h)
-        self.heading = h
+        hl.addWidget(self.back, 0, Qt.AlignVCenter)
+        hl.addWidget(h, 1)
+        self.lay.addWidget(head)
+        self.heading = head
         self.sections = {}  # section label (lower case) -> its box, for regrouping pages
         self.setWidget(body)
 
@@ -1488,8 +1501,21 @@ class Settings(QMainWindow):
         self.unavailable = set() if self.backend.lights_status().get("ally") else {"Controller Lights"}
         for page in self.pages:
             page.nav_item.setHidden(page.title in self.unavailable)
+        self.history = []
+        for page in self.pages:
+            page.back.clicked.connect(self.go_back)
         self.nav.currentRowChanged.connect(self.on_nav_row)
         self.go_to(self.pages[0].title)
+        self._ready = True
+        app = QApplication.instance()
+        old = getattr(app, "_gosaab_back_window", None)
+        if old is not None:
+            try:
+                app.removeEventFilter(old)
+            except RuntimeError:
+                pass
+        app._gosaab_back_window = self
+        app.installEventFilter(self)  # mouse back button and Back key anywhere (one window at a time)
         self.refresh()
 
     def me_card(self):
@@ -1559,21 +1585,84 @@ class Settings(QMainWindow):
                 self.nav.setCurrentItem(page.nav_item)
                 return
 
-    def show_page(self, index):
-        if index < 0:
+    def show_page(self, index, back=False):
+        """Go to a page: it zooms in (or, going back, the page settles from slightly larger), like iOS."""
+        if index < 0 or index == self.stack.currentIndex() and self.stack.currentWidget().isVisible():
             return
+        prev = self.stack.currentIndex()
+        if not back and prev >= 0 and prev != index and getattr(self, "_ready", False):
+            self.history.append(prev)
+            del self.history[:-30]
         self.stack.setCurrentIndex(index)
         page = self.stack.currentWidget()
-        effect = QGraphicsOpacityEffect(page)
-        page.setGraphicsEffect(effect)
-        anim = QPropertyAnimation(effect, b"opacity", page)
-        anim.setDuration(160)
+        page.back.setVisible(bool(self.history))
+        self.zoom_in(page, 1.06 if back else 0.94)
+
+    def zoom_in(self, page, start):
+        """A snapshot of the page grows (or shrinks) into place while fading in, then the real page shows."""
+        if not page.isVisible() or page.width() < 10:
+            return
+        shot = page.grab()
+        cover = QLabel(self.stack)
+        cover.setAttribute(Qt.WA_TransparentForMouseEvents)
+        cover.setGeometry(page.geometry())
+        cover.setStyleSheet("background: #14151b;" if not AMOLED else "background: #000000;")
+        cover.show()
+        cover.raise_()
+        fx = QGraphicsOpacityEffect(cover)
+        cover.setGraphicsEffect(fx)
+        anim = QVariantAnimation(self)
+        anim.setDuration(240)
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
         anim.setEasingCurve(QEasingCurve.OutCubic)
-        anim.finished.connect(lambda: page.setGraphicsEffect(None))
+        w, h = page.width(), page.height()
+
+        def step(t):
+            sc = start + (1 - start) * t
+            pm = shot.scaled(int(w * sc), int(h * sc), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            canvas = QPixmap(w, h)
+            canvas.fill(QColor("#000000" if AMOLED else "#14151b"))
+            pt = QPainter(canvas)
+            pt.setOpacity(0.25 + 0.75 * t)
+            pt.drawPixmap(int((w - pm.width()) / 2), int((h - pm.height()) / 2), pm)
+            pt.end()
+            cover.setPixmap(canvas)
+            fx.setOpacity(1.0 if t < 0.85 else (1 - t) / 0.15)
+
+        anim.valueChanged.connect(step)
+        anim.finished.connect(cover.deleteLater)
+        step(0.0)
         anim.start()
         self._page_anim = anim
+
+    def go_back(self):
+        """Back: the page before (button, Back key, Alt+Left, mouse back button, edge swipe)."""
+        if not self.history:
+            return False
+        index = self.history.pop()
+        self.show_page(index, back=True)
+        item = self.pages[index].nav_item
+        self.nav.blockSignals(True)
+        self.nav.setCurrentItem(item)
+        self.nav.blockSignals(False)
+        haptic("tick")
+        return True
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Back or (e.key() == Qt.Key_Left and e.modifiers() & Qt.AltModifier):
+            self.go_back()
+            return
+        super().keyPressEvent(e)
+
+    def eventFilter(self, obj, e):
+        t = e.type()
+        if t == QEvent.MouseButtonPress and e.button() == Qt.BackButton:
+            return bool(self.go_back())
+        if t == QEvent.KeyPress and e.key() == Qt.Key_Back:
+            self.go_back()
+            return True
+        return False
 
     def filter_pages(self, text):
         text = text.strip().lower()
@@ -2757,8 +2846,8 @@ class Settings(QMainWindow):
             sw.set_quiet(self.backend.input_setting(key))
             sw.toggled.connect(lambda on, k=key: self.backend.set_input_setting(k, on))
             rows.append(Row(title, sub, sw))
-        p.section("Touchpad", rows, "Pinch to zoom works in apps. Three fingers: swipe sideways to change "
-                  "space, up for Mission Control.")
+        p.section("Touchpad", rows, "Pinch to zoom works in apps. Two fingers up over the desktop or Dock: "
+                  "recent apps; down: Control Centre.")
         # touch screen: window buttons grow for fingers after a touch, then go back to Mac size
         cur = self.backend.input_value("touch_buttons", "10")
         self.touch_buttons = segmented([("5", "5 min"), ("10", "10 min"), ("20", "20 min"), ("30", "30 min"),
@@ -2767,9 +2856,10 @@ class Settings(QMainWindow):
         p.section("Touch screen", [Row("Big window buttons after a touch", "When you touch the screen, window "
                                        "buttons grow so fingers hit them easily, then shrink back to Mac size.",
                                        self.touch_buttons)],
-                  "Swipe up from the bottom edge for Mission Control, down from the top left for notifications, "
-                  "down from the top right for Control Centre. Three fingers: sideways to switch apps. The keyboard "
-                  "pops up when you tap a text box.")
+                  "Swipe up from the bottom edge for recent apps; keep going up and let go to close the app (it "
+                  "goes into the bin). In recent apps, flick a card up to close it. Swipe down on the desktop or "
+                  "from the top right for Control Centre, from the top left for notifications; from the left or "
+                  "right edge to go back. The keyboard pops up when you tap a text box.")
         # on-screen keyboard: when it pops up by itself
         cur = self.backend.input_value("osk", "auto")
         self.osk_mode = segmented([("auto", "Automatic"), ("always", "Always"), ("off", "Off")],
@@ -3429,6 +3519,10 @@ QWidget { color: #ececf1; font-family: Inter, 'Noto Sans', sans-serif; font-size
 #nav::item:selected { background: #1fb6c9; color: #fffffe; }
 #nav::item:hover:!selected { background: #23242b; }
 #subTitle { font-size: 15pt; font-weight: 700; margin-top: 18px; }
+QPushButton#back { background: #2a2b33; border: 1px solid #3a3b44; border-radius: 19px; padding: 0 0 4px 0;
+    font-size: 20pt; font-weight: 600; color: #f2f2f7; }
+QPushButton#back:hover { background: #34353e; }
+QPushButton#back:pressed { background: #1fb6c9; color: #fffffe; }
 #pageTitle { font-size: 22pt; font-weight: 700; margin-bottom: 4px; }
 #sectionLabel { color: #8e8e98; font-size: 8.5pt; font-weight: 600; letter-spacing: 1px; margin-left: 6px; }
 #card { background: #23242b; border: 1px solid #2c2d35; border-radius: 14px; }

@@ -22,6 +22,11 @@ pangocairo = dependency('pangocairo')
 cairo = dependency('cairo')
 libdrm = dependency('libdrm')
 libinput = dependency('libinput')
+# app icons in Mission Control (SVG icons); optional: PNG icons still work without it
+rsvg = dependency('librsvg-2.0', required: false)
+if rsvg.found()
+  add_project_arguments('-DHAVE_RSVG', language: 'c')
+endif
 
 # Protocol headers that wlroots' public headers include
 wayland_scanner = find_program('wayland-scanner')
@@ -55,7 +60,7 @@ endforeach
 executable('gosaab-wm',
   ['gosaab-wm.c', 'text.c'] + protocol_headers,
   # scenefx must come before wlroots: both export wlr_scene_*, and scenefx's must win
-  dependencies: [scenefx, wayland_server, wlroots, xkbcommon, pangocairo, cairo, libdrm, libinput, math],
+  dependencies: [scenefx, wayland_server, wlroots, xkbcommon, pangocairo, cairo, libdrm, libinput, rsvg, math],
   install: true)
 
 test_anim = executable('test-anim', 'tests/test_anim.c', dependencies: [math])

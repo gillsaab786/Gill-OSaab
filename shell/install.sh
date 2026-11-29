@@ -4,7 +4,7 @@
 set -euo pipefail
 SRC=${1:-$(dirname "$(readlink -f "$0")")}
 BUILD_DEPS="gcc make meson ninja-build pkgconf wayland-devel wayland-protocols-devel wlroots-devel scenefx-devel
-  libxkbcommon-devel pixman-devel pango-devel cairo-devel libdrm-devel libinput-devel git-core mesa-libEGL-devel mesa-libgbm-devel libglvnd-devel qt6-qtshadertools"
+  libxkbcommon-devel pixman-devel pango-devel cairo-devel libdrm-devel libinput-devel librsvg2-devel git-core mesa-libEGL-devel mesa-libgbm-devel libglvnd-devel qt6-qtshadertools"
 dnf -y install $BUILD_DEPS
 sh "$SRC/compositor/fetch-scenefx.sh"
 meson setup /tmp/gosaab-wm-build "$SRC/compositor" --prefix=/usr --buildtype=release

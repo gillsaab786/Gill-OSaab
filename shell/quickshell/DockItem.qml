@@ -58,7 +58,9 @@ Item {
         scale: press.pressed ? 0.88 : 1
         Behavior on scale { NumberAnimation { duration: Theme.fast } }
     }
-    TrashIcon { // Trash: frosted glass bin, papers inside when full
+    function gulp(ms) { trashIcon.gulp(ms) } // the Trash's lid opens for something going in
+    TrashIcon { // Trash: frosted glass bin with a lid, papers inside when full
+        id: trashIcon
         visible: item.builtinIcon === "trash"
         anchors.fill: parent
         anchors.bottomMargin: item.bounce

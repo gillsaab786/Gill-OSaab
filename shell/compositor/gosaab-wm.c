@@ -47,6 +47,7 @@
 #include <scenefx/types/fx/clipped_region.h>
 #include <scenefx/types/wlr_scene.h>
 #include <wayland-server-core.h>
+#include <linux/input-event-codes.h>
 #include <wlr/backend.h>
 #include <wlr/backend/headless.h>
 #include <wlr/backend/libinput.h>
@@ -100,6 +101,7 @@
 #include "anim.h"
 #include "frame.h"
 #include "overview.h"
+#include "genie.h"
 #include "text.h"
 
 #define CORNER_RADIUS 16 /* Tahoe-style rounder windows */
@@ -111,6 +113,9 @@
 #define DOUBLE_CLICK_MS 400
 #define MINIMIZE_MS 380.0
 #define OVERVIEW_MS 340.0
+#define GENIE_MS 640.0  /* into the bin */
+#define BOUNCE_MS 230.0 /* the hop before it, when flicked away */
+#define OV_BIN_W 84     /* Mission Control's bin */
 #define WORKSPACE_MS 360.0
 #define GEO_MS 380.0      /* zoom / split screen / restore glide */
 #define LAUNCH_MS 420.0   /* app opens out of its icon */
@@ -221,7 +226,9 @@ struct gs_server {
 	struct { int32_t id; double x0, y0, x, y; bool used; } fingers[10];
 	int nfingers;
 	int edge_id;                      /* finger doing an edge swipe, or -1 */
-	int edge_kind;                    /* 1 bottom, 2 top-left, 3 top-right, 4 top (full screen) */
+	int edge_kind;                    /* 1 bottom, 2 top-left, 3 top-right, 4 top (full screen), 5 left, 6 right */
+	struct wlr_scene_tree *back_tree; /* the back gesture's bulge and arrow, while a finger pulls it */
+	double back_pull;                 /* how far it's pulled (px) */
 	bool edge_done;
 	bool three_finger;                /* three fingers on the screen: switch apps / Mission Control */
 	double three_t0, three_dx, three_dy;
@@ -268,6 +275,31 @@ struct gs_server {
 	struct gs_anim overview_anim;
 	double overview_t;          /* 0 = normal desktop, 1 = full Mission Control */
 	double overview_from;
+	/* recent apps (Mission Control) as Safari-style cards that scroll up and down */
+	double ov_scroll, ov_scroll_max;
+	struct gs_cards ov_grid;
+	struct wlr_box ov_area;     /* where the cards go */
+	int ov_next_order;
+	struct wlr_scene_tree *ov_bin_tree; /* the bin on the right: tap it to clear all */
+	struct wlr_scene_buffer *ov_bin_img;
+	struct wlr_box ov_bin;      /* the bin and its "Clear all" label (layout coords) */
+	double ov_bin_lid, ov_bin_red;
+	double ov_bin_open_at, ov_bin_close_at; /* lid opens at..., shuts again at... */
+	bool ov_clearing;           /* Clear all is pouring every app into the bin */
+	double ov_exit_at;          /* no cards left: Mission Control closes once the last is in the bin */
+	double ov_overscroll;       /* two fingers pulling down past the top: leave Mission Control */
+	double two_acc;             /* two fingers on the touchpad over the desktop: up = recent apps */
+	bool two_done;
+	struct gs_toplevel *edge_t; /* the app following a finger up from the bottom edge */
+	int32_t desk_id;            /* a finger on the wallpaper: down = Control Centre */
+	bool desk_done;
+	/* a finger on Mission Control: tap, scroll the cards, or flick a card up into the bin */
+	int32_t ov_touch_id;
+	int ov_touch_mode;          /* 0 undecided, 1 scroll, 2 flick a card away */
+	double ov_touch_x0, ov_touch_y0, ov_touch_t0, ov_touch_scroll0, ov_touch_vy;
+	double ov_touch_lasty, ov_touch_lastt;
+	struct gs_toplevel *ov_touch_card;
+	struct wl_event_source *bin_timer; /* apps that didn't close after all come back */
 
 	struct wlr_output_layout *output_layout;
 	struct wl_list outputs;
@@ -320,6 +352,18 @@ struct gs_toplevel {
 	struct gs_slot ov;          /* place in Mission Control */
 	int ws;                     /* which space this window lives on */
 	bool in_overview;           /* has a place in the current Mission Control */
+	int ov_order;               /* its card's place, oldest first */
+	struct gs_slot ov_from;     /* cards glide to their new place when one before them closes */
+	struct gs_anim ov_move;
+	double ov_lift, ov_lift_from; /* a card being flicked up by a finger (px, <= 0) */
+	struct gs_anim ov_lift_anim;  /* ...and settling back if it wasn't flicked far enough */
+	struct wlr_scene_rect *ov_bg; /* the card behind the window */
+	struct wlr_scene_tree *ov_fg; /* its close button and name */
+	double vis_x, vis_y, vis_s; /* where and how big the window is drawn right now */
+	bool binned;                /* went into the bin; waiting for the app to close */
+	double binned_at;
+	double swipe_pull, swipe_from; /* one finger up from the bottom: the app follows it */
+	struct gs_anim swipe_anim;
 	struct wl_listener request_move, request_resize, request_maximize, request_minimize, request_fullscreen;
 	bool mapped, placed, maximized, minimized, fullscreen, ssd, activated, tiled;
 	int tile_zone;              /* enum gs_zone while tiled */
@@ -354,6 +398,19 @@ struct gs_closing {
 	struct gs_closing_rect rects[4];
 	int nbufs, nrects, width, height;
 	struct gs_anim anim;
+	/* into the bin, genie style: the picture is cut into bands that pour into the bin's mouth */
+	bool genie, bounce;
+	int bin;                    /* 0 the Dock's Trash, 1 Mission Control's bin */
+	struct gs_genie g;
+	struct gs_genie_piece {
+		struct wlr_scene_buffer *buf;
+		struct wlr_scene_rect *rect;
+		float color[4];
+		double a, b, ca, cb;    /* window fractions: along the pour, and across it */
+		int corner;             /* 1 rounded top, 2 rounded bottom */
+	} *pieces;
+	int npieces;
+	double radius;
 };
 
 struct gs_layer {
@@ -703,6 +760,9 @@ static void apply_toplevel_visual(struct gs_toplevel *t, float scale, float alph
 	int dy = (int)lroundf(fh * (1.0f - scale) / 2.0f + oy);
 	int sw = (int)lroundf(fw * scale), sh = (int)lroundf(fh * scale);
 	int sth = (int)lroundf(th * scale);
+	t->vis_x = t->tree->node.x + dx;
+	t->vis_y = t->tree->node.y + dy;
+	t->vis_s = scale;
 
 	titlebar_layout(t, dx, dy, scale, alpha);
 	/* The xdg tree's origin is already the window geometry's corner: wlroots' scene xdg helper moves
@@ -753,6 +813,14 @@ static void apply_toplevel_visual(struct gs_toplevel *t, float scale, float alph
 		.area = { sigma, sigma - SHADOW_OFFSET_Y, sw, sh },
 	});
 }
+
+static struct gs_slot ov_slot_now(struct gs_toplevel *t, double now);
+static void overview_set(struct gs_server *server, bool on, struct gs_toplevel *pick);
+static void ov_chrome_place(struct gs_toplevel *t, struct gs_slot s, double o);
+static double ov_bin_lid_at(struct gs_server *server, double now);
+static void ov_bin_draw(struct gs_server *server, double lid, double alpha);
+static void ov_chrome_all_destroy(struct gs_server *server);
+static bool tick_genie(struct gs_closing *c, double now);
 
 /* Where a minimised window flies to: its Dock icon, or the bottom middle of the screen. */
 static struct wlr_box minimize_target(struct gs_toplevel *t) {
@@ -820,13 +888,49 @@ static bool update_toplevel_visual(struct gs_toplevel *t, double now) {
 	double ws_off = (t->ws - server->ws_view);
 	struct wlr_box full = full_area_of(server, toplevel_output(t));
 	ox += ws_off * full.width;
-	bool hidden = t->minimized && !t->min_anim.active;
+	bool hidden = (t->minimized && !t->min_anim.active) || t->binned;
+	/* one finger up from the bottom: the app shrinks and rises with it (let go high enough: into the bin) */
+	double pull = t->swipe_pull;
+	if (t->swipe_anim.active) {
+		double p = gs_anim_progress(&t->swipe_anim, now);
+		pull = t->swipe_from * (1 - gs_ease_spring(p));
+		if (p >= 1.0) {
+			t->swipe_anim.active = false;
+		} else {
+			running = true;
+		}
+	}
+	if (pull > 0) {
+		double k = fmin(1.0, pull / (full_area_of(server, toplevel_output(t)).height * 0.7));
+		scale *= 1 - 0.45 * k;
+		oy -= pull * 0.6;
+	}
 	wlr_scene_node_set_enabled(&t->tree->node, t->mapped && !hidden && fabs(ws_off) < 0.999);
 	if (server->overview_t > 0 && !t->minimized && t->ws == server->ws && t->in_overview) {
 		double o = server->overview_t;
-		scale *= gs_lerp(1.0, t->ov.scale, o);
-		ox += (t->ov.cx - cx) * o;
-		oy += (t->ov.cy - cy) * o;
+		struct gs_slot sl = ov_slot_now(t, now);
+		if (t->ov_move.active) {
+			if (gs_anim_progress(&t->ov_move, now) >= 1.0) {
+				t->ov_move.active = false;
+			} else {
+				running = true;
+			}
+		}
+		double lift = t->ov_lift;
+		if (t->ov_lift_anim.active) { /* a card that wasn't flicked far enough drops back */
+			double p = gs_anim_progress(&t->ov_lift_anim, now);
+			lift = t->ov_lift_from * (1 - gs_ease_spring(p));
+			if (p >= 1.0) {
+				t->ov_lift_anim.active = false;
+			} else {
+				running = true;
+			}
+		}
+		sl.cy += lift;
+		scale *= gs_lerp(1.0, sl.scale, o);
+		ox += (sl.cx - cx) * o;
+		oy += (sl.cy - cy) * o;
+		ov_chrome_place(t, sl, o);
 	}
 	apply_toplevel_visual(t, (float)scale, (float)alpha, ox, oy);
 	return running;
@@ -853,6 +957,26 @@ static bool tick_animations(struct gs_server *server) {
 		float dim[4] = { 0, 0, 0, (float)(0.45 * server->overview_t) };
 		wlr_scene_rect_set_color(server->layers.dim_rect, dim);
 		wlr_scene_node_set_enabled(&server->layers.dim_rect->node, server->overview_t > 0.001);
+		if (!server->overview_anim.active && !server->overview) {
+			ov_chrome_all_destroy(server); /* faded out with Mission Control */
+		}
+	}
+	if (server->ov_bin_tree) { /* Mission Control's bin: fades with it; the lid opens while apps go in */
+		double lid = ov_bin_lid_at(server, now);
+		ov_bin_draw(server, lid, gs_smooth((server->overview_t - 0.7) / 0.3));
+		if (now < server->ov_bin_close_at + 400) {
+			running = true;
+		}
+	}
+	if (server->overview && server->ov_exit_at > 0) {
+		if (now >= server->ov_exit_at) {
+			server->ov_exit_at = 0;
+			server->ov_clearing = false;
+			overview_set(server, false, NULL);
+			running = true;
+		} else {
+			running = true;
+		}
 	}
 	bool ws_moving = server->ws_anim.active;
 	if (ws_moving) {
@@ -879,12 +1003,24 @@ static bool tick_animations(struct gs_server *server) {
 	struct gs_toplevel *t;
 	wl_list_for_each(t, &server->toplevels, link) {
 		if (t->open.active || t->min_anim.active || t->geo_anim.active || t->focus_anim.active ||
+				t->ov_move.active || t->ov_lift_anim.active || t->swipe_anim.active ||
 				overview_moving || ws_moving) {
 			running = update_toplevel_visual(t, now) || running;
 		}
 	}
 	struct gs_closing *c, *tmp;
 	wl_list_for_each_safe(c, tmp, &server->closing, link) {
+		if (c->genie) {
+			if (tick_genie(c, now)) {
+				running = true;
+			} else {
+				wlr_scene_node_destroy(&c->tree->node);
+				wl_list_remove(&c->link);
+				free(c->pieces);
+				free(c);
+			}
+			continue;
+		}
 		double p = gs_anim_progress(&c->anim, now);
 		double e = gs_ease_in_cubic(p);
 		float scale = (float)(1.0 - 0.07 * e), alpha = (float)(1.0 - e);
@@ -1172,9 +1308,267 @@ static void move_to_workspace(struct gs_toplevel *t, int ws) {
 	focus_toplevel(t);
 }
 
-/* ------------------------------------------------------------------ Mission Control */
+static void shell_ipc(const char *call);
+static void bin_toplevel(struct gs_toplevel *t, int bin, bool bounce, double delay);
 
-/* Show every window side by side (or go back). `pick` gets focus when leaving. */
+/* ------------------------------------------------------------------ Mission Control (recent apps) */
+
+/* Recent apps as Safari-style cards in a grid that scrolls up and down. Each card has a close button
+ * at its top left: close one and the cards after it move up a place, so the next app's close button
+ * lands under the pointer. The bin on the right ("Clear all") pours every app into it. */
+
+static int ov_cards(struct gs_server *server, struct gs_toplevel **list) {
+	int n = 0;
+	struct gs_toplevel *t;
+	wl_list_for_each(t, &server->toplevels, link) {
+		if (t->in_overview && t->mapped && !t->binned && n < 64) {
+			list[n++] = t;
+		}
+	}
+	for (int i = 1; i < n; i++) { /* by card order (focus changes while closing must not shuffle them) */
+		struct gs_toplevel *k = list[i];
+		int j = i - 1;
+		while (j >= 0 && list[j]->ov_order > k->ov_order) {
+			list[j + 1] = list[j];
+			j--;
+		}
+		list[j + 1] = k;
+	}
+	return n;
+}
+
+static struct gs_slot ov_slot_now(struct gs_toplevel *t, double now) {
+	struct gs_slot s = t->ov;
+	if (t->ov_move.active) {
+		double e = gs_ease_spring(gs_anim_progress(&t->ov_move, now));
+		s.cx = gs_lerp(t->ov_from.cx, t->ov.cx, e);
+		s.cy = gs_lerp(t->ov_from.cy, t->ov.cy, e);
+		s.scale = gs_lerp(t->ov_from.scale, t->ov.scale, e);
+	}
+	return s;
+}
+
+/* Put every card in its place (animate: glide there, after a card before them closed) */
+static void ov_layout(struct gs_server *server, bool animate) {
+	struct gs_toplevel *list[64];
+	int n = ov_cards(server, list);
+	struct wlr_box a = server->ov_area;
+	server->ov_grid = gs_cards_grid(a.width);
+	if (n == 0) {
+		server->ov_scroll = server->ov_scroll_max = 0;
+		return;
+	}
+	int w[64], h[64];
+	for (int i = 0; i < n; i++) {
+		w[i] = frame_w(list[i]);
+		h[i] = frame_h(list[i]);
+	}
+	struct gs_slot slots[64];
+	double content = gs_cards_layout(n, w, h, a.x, a.y, a.width, server->ov_scroll, slots);
+	server->ov_scroll_max = fmax(0, content - a.height);
+	if (server->ov_scroll > server->ov_scroll_max) {
+		server->ov_scroll = server->ov_scroll_max;
+		gs_cards_layout(n, w, h, a.x, a.y, a.width, server->ov_scroll, slots);
+	}
+	double now = now_ms();
+	for (int i = 0; i < n; i++) {
+		struct gs_toplevel *t = list[i];
+		if (animate && (t->ov.cx != slots[i].cx || t->ov.cy != slots[i].cy)) {
+			t->ov_from = ov_slot_now(t, now);
+			gs_anim_start(&t->ov_move, now, anim_ms(300));
+		}
+		t->ov = slots[i];
+		update_toplevel_visual(t, now);
+	}
+	schedule_frames(server);
+}
+
+static void ov_scroll_by(struct gs_server *server, double d) {
+	double before = server->ov_scroll;
+	server->ov_scroll = fmin(fmax(server->ov_scroll + d, 0), server->ov_scroll_max);
+	double moved = server->ov_scroll - before;
+	if (moved == 0) {
+		return;
+	}
+	struct gs_toplevel *t;
+	wl_list_for_each(t, &server->toplevels, link) {
+		t->ov_from.cy -= moved; /* a glide in progress moves with the page */
+	}
+	ov_layout(server, false);
+}
+
+static void ov_chrome_destroy(struct gs_toplevel *t) {
+	if (t->ov_bg) {
+		wlr_scene_node_destroy(&t->ov_bg->node);
+		t->ov_bg = NULL;
+	}
+	if (t->ov_fg) {
+		wlr_scene_node_destroy(&t->ov_fg->node);
+		t->ov_fg = NULL;
+	}
+}
+
+static void ov_chrome_create(struct gs_toplevel *t) {
+	struct gs_server *server = t->server;
+	ov_chrome_destroy(t);
+	int cw = (int)server->ov_grid.card_w, ch = (int)server->ov_grid.card_h;
+	/* the card: frosted glass behind the window (it fills the card's width or height) */
+	t->ov_bg = wlr_scene_rect_create(t->tree->node.parent, cw, ch, (float[4]){ 0, 0, 0, 0 });
+	wlr_scene_rect_set_corner_radii(t->ov_bg, corner_radii_all(18));
+	wlr_scene_node_place_below(&t->ov_bg->node, &t->tree->node);
+	t->ov_fg = wlr_scene_tree_create(server->layers.closing);
+	struct wlr_scene_rect *x = wlr_scene_rect_create(t->ov_fg, 30, 30, (float[4]){ 0.08f * 0.82f, 0.08f * 0.82f, 0.1f * 0.82f, 0.82f });
+	wlr_scene_rect_set_corner_radii(x, corner_radii_all(15));
+	wlr_scene_node_set_position(&x->node, cw - 40, 10); /* top right of the card */
+	static const float white[4] = { 1, 1, 1, 1 };
+	struct wlr_buffer *g = gs_glyph_render(0, 22, 2.0f, white);
+	if (g) {
+		struct wlr_scene_buffer *gb = wlr_scene_buffer_create(t->ov_fg, g);
+		wlr_buffer_drop(g);
+		if (gb) {
+			wlr_scene_buffer_set_dest_size(gb, 22, 22);
+			wlr_scene_node_set_position(&gb->node, cw - 36, 14);
+		}
+	}
+	const char *title = t->xdg_toplevel->title && *t->xdg_toplevel->title ? t->xdg_toplevel->title :
+		(t->xdg_toplevel->app_id ? t->xdg_toplevel->app_id : "App");
+	/* above the card, top left: the app's icon and its window's name (like iOS's app switcher) */
+	int icon = 0;
+	struct wlr_buffer *ib = gs_app_icon_render(t->xdg_toplevel->app_id, 28, 2.0f);
+	if (ib) {
+		struct wlr_scene_buffer *i = wlr_scene_buffer_create(t->ov_fg, ib);
+		wlr_buffer_drop(ib);
+		if (i) {
+			wlr_scene_buffer_set_dest_size(i, 28, 28);
+			wlr_scene_node_set_position(&i->node, 2, -GS_CARD_LABEL + 4);
+			icon = 36;
+		}
+	}
+	int lw = 0, lh = 0;
+	struct wlr_buffer *lb = gs_text_render(title, "Inter Semi-Bold 12", white, cw - icon - 50, 2.0f, &lw, &lh);
+	if (lb) {
+		struct wlr_scene_buffer *l = wlr_scene_buffer_create(t->ov_fg, lb);
+		wlr_buffer_drop(lb);
+		if (l) {
+			wlr_scene_buffer_set_dest_size(l, lw, lh);
+			wlr_scene_node_set_position(&l->node, icon + 2, -GS_CARD_LABEL + 4 + (28 - lh) / 2);
+		}
+	}
+}
+
+/* Move a card's glass, close button and name with it; they fade in as Mission Control settles */
+static void ov_chrome_place(struct gs_toplevel *t, struct gs_slot s, double o) {
+	if (t->ov_bg == NULL || t->ov_fg == NULL) {
+		return;
+	}
+	struct gs_server *server = t->server;
+	double cw = server->ov_grid.card_w, ch = server->ov_grid.card_h;
+	int x = (int)lround(s.cx - cw / 2), y = (int)lround(s.cy - ch / 2);
+	float a = (float)gs_smooth((o - 0.7) / 0.3);
+	wlr_scene_node_set_position(&t->ov_bg->node, x, y);
+	wlr_scene_rect_set_color(t->ov_bg, (float[4]){ 0.2f * 0.5f * a, 0.21f * 0.5f * a, 0.25f * 0.5f * a, 0.5f * a });
+	wlr_scene_node_set_position(&t->ov_fg->node, x, y);
+	wlr_scene_node_set_enabled(&t->ov_fg->node, a > 0.02);
+	wlr_scene_node_set_enabled(&t->ov_bg->node, a > 0.02);
+}
+
+static void ov_bin_draw(struct gs_server *server, double lid, double alpha) {
+	if (server->ov_bin_tree == NULL) {
+		return;
+	}
+	if (fabs(lid - server->ov_bin_lid) > 0.004 || server->ov_bin_img == NULL) {
+		struct wlr_buffer *b = gs_bin_render(OV_BIN_W, 2.0f, lid, lid);
+		if (b) {
+			if (server->ov_bin_img == NULL) {
+				server->ov_bin_img = wlr_scene_buffer_create(server->ov_bin_tree, b);
+			} else {
+				wlr_scene_buffer_set_buffer(server->ov_bin_img, b);
+			}
+			wlr_buffer_drop(b);
+			if (server->ov_bin_img) {
+				wlr_scene_buffer_set_dest_size(server->ov_bin_img, OV_BIN_W, (int)(OV_BIN_W * 1.2));
+			}
+		}
+		server->ov_bin_lid = lid;
+	}
+	if (server->ov_bin_img) {
+		wlr_scene_buffer_set_opacity(server->ov_bin_img, (float)alpha);
+	}
+	wlr_scene_node_set_enabled(&server->ov_bin_tree->node, alpha > 0.02);
+}
+
+/* The bin's lid: opens as the first app comes, stays open while they pour in, shuts with a little bounce */
+static double ov_bin_lid_at(struct gs_server *server, double now) {
+	if (now < server->ov_bin_open_at) {
+		return 0;
+	}
+	if (now < server->ov_bin_close_at) {
+		return gs_smooth((now - server->ov_bin_open_at) / 170.0);
+	}
+	double q = (now - server->ov_bin_close_at) / 380.0;
+	return q >= 1 ? 0 : fabs(cos(q * M_PI * 1.5)) * (1 - q) * (1 - q);
+}
+
+static void ov_bin_create(struct gs_server *server) {
+	if (server->ov_bin_tree) {
+		wlr_scene_node_destroy(&server->ov_bin_tree->node);
+	}
+	server->ov_bin_tree = wlr_scene_tree_create(server->layers.closing);
+	server->ov_bin_img = NULL;
+	server->ov_bin_lid = -1;
+	wlr_scene_node_set_position(&server->ov_bin_tree->node, server->ov_bin.x, server->ov_bin.y);
+	static const float white[4] = { 1, 1, 1, 0.92f };
+	int lw = 0, lh = 0;
+	struct wlr_buffer *lb = gs_text_render("Clear all", "Inter Medium 12", white, 200, 2.0f, &lw, &lh);
+	if (lb) {
+		struct wlr_scene_buffer *l = wlr_scene_buffer_create(server->ov_bin_tree, lb);
+		wlr_buffer_drop(lb);
+		if (l) {
+			wlr_scene_buffer_set_dest_size(l, lw, lh);
+			wlr_scene_node_set_position(&l->node, (OV_BIN_W - lw) / 2, (int)(OV_BIN_W * 1.2) + 8);
+		}
+	}
+	ov_bin_draw(server, 0, 0);
+}
+
+static void ov_chrome_all_destroy(struct gs_server *server) {
+	struct gs_toplevel *t;
+	wl_list_for_each(t, &server->toplevels, link) {
+		ov_chrome_destroy(t);
+	}
+	if (server->ov_bin_tree) {
+		wlr_scene_node_destroy(&server->ov_bin_tree->node);
+		server->ov_bin_tree = NULL;
+		server->ov_bin_img = NULL;
+	}
+}
+
+/* No cards left: leave Mission Control once the last one is in the bin */
+static void ov_check_empty(struct gs_server *server) {
+	struct gs_toplevel *list[64];
+	if (server->overview && ov_cards(server, list) == 0) {
+		server->ov_exit_at = fmax(now_ms() + 60, server->ov_bin_close_at + 200);
+		schedule_frames(server);
+	}
+}
+
+static void ov_clear_all(struct gs_server *server) {
+	struct gs_toplevel *list[64];
+	int n = ov_cards(server, list);
+	if (n == 0 || server->ov_clearing) {
+		return;
+	}
+	server->ov_clearing = true;
+	wlr_log(WLR_INFO, "overview: clear all (%d apps)", n);
+	double step = fmin(70.0, 700.0 / n);
+	for (int i = 0; i < n; i++) {
+		bin_toplevel(list[i], 1, false, i * step);
+	}
+	shell_ipc("shell haptic success");
+	ov_check_empty(server);
+}
+
+/* Show every window as a card (or go back). `pick` gets focus when leaving. */
 static void overview_set(struct gs_server *server, bool on, struct gs_toplevel *pick) {
 	if (on) {
 		menu_close(server);
@@ -1183,36 +1577,51 @@ static void overview_set(struct gs_server *server, bool on, struct gs_toplevel *
 		return;
 	}
 	if (on) {
-		struct gs_toplevel *list[64];
-		int w[64], h[64], n = 0;
 		struct gs_toplevel *t;
-		wl_list_for_each_reverse(t, &server->toplevels, link) { /* oldest first: stable places */
-			if (t->mapped && !t->minimized && t->ws == server->ws && toplevel_output(t) == current_output(server) && n < 64) {
-				list[n] = t;
-				w[n] = frame_w(t);
-				h[n] = frame_h(t);
-				n++;
+		int n = 0;
+		wl_list_for_each(t, &server->toplevels, link) { /* most recently used first */
+			t->in_overview = false;
+			if (t->mapped && !t->minimized && !t->binned && t->ws == server->ws &&
+					toplevel_output(t) == current_output(server) && n < 64) {
+				t->in_overview = true;
+				t->ov_order = n++;
+				t->ov_move.active = false;
+				t->ov_lift = 0;
+				t->ov_lift_anim.active = false;
 			}
 		}
 		if (n == 0) {
 			return;
 		}
-		struct gs_slot slots[64];
 		struct wlr_box area = output_usable_area(server);
-		gs_overview_layout(n, w, h, area.x + 40, area.y + 40, area.width - 80, area.height - 80, slots);
+		server->ov_bin = (struct wlr_box){ area.x + area.width - 40 - OV_BIN_W,
+			area.y + area.height / 2 - (int)(OV_BIN_W * 1.2 + 40) / 2, OV_BIN_W, (int)(OV_BIN_W * 1.2) + 40 };
+		int left = area.x + 48, top = area.y + 44;
+		server->ov_area = (struct wlr_box){ left, top, server->ov_bin.x - 48 - left, area.y + area.height - 24 - top };
+		server->ov_scroll = 0;
+		server->ov_clearing = false;
+		server->ov_exit_at = 0;
+		server->ov_bin_open_at = server->ov_bin_close_at = 0;
+		ov_chrome_all_destroy(server);
+		ov_layout(server, false);
 		wl_list_for_each(t, &server->toplevels, link) {
-			t->in_overview = false;
+			if (t->in_overview) {
+				ov_chrome_create(t);
+				wlr_log(WLR_INFO, "overview card %d: %s at %.0f,%.0f (card %.0fx%.0f)", t->ov_order,
+					t->xdg_toplevel->app_id ? t->xdg_toplevel->app_id : "?", t->ov.cx, t->ov.cy,
+					server->ov_grid.card_w, server->ov_grid.card_h);
+			}
 		}
-		for (int i = 0; i < n; i++) {
-			list[i]->ov = slots[i];
-			list[i]->in_overview = true;
-		}
+		ov_bin_create(server);
+		wlr_log(WLR_INFO, "overview bin at %d,%d %dx%d", server->ov_bin.x, server->ov_bin.y,
+			server->ov_bin.width, server->ov_bin.height);
 		wlr_seat_pointer_clear_focus(server->seat);
 		server->cursor_mode = CURSOR_PASSTHROUGH;
 		server->grabbed = NULL;
 	}
 	server->overview = on;
 	server->overview_entering = on;
+	server->ov_touch_id = -1;
 	/* start from wherever the previous animation got to, so quick toggles don't jump */
 	server->overview_from = server->overview_t;
 	gs_anim_start(&server->overview_anim, now_ms(), anim_ms(OVERVIEW_MS));
@@ -1220,6 +1629,54 @@ static void overview_set(struct gs_server *server, bool on, struct gs_toplevel *
 		focus_toplevel(pick);
 	}
 	schedule_frames(server);
+}
+
+/* A click or tap in Mission Control: a close button, the bin, a card (open it) or the space around */
+static void ov_press(struct gs_server *server, double lx, double ly) {
+	if (server->ov_exit_at > 0 || server->ov_clearing) {
+		return;
+	}
+	struct gs_toplevel *list[64];
+	int n = ov_cards(server, list);
+	double now = now_ms(), cw = server->ov_grid.card_w, ch = server->ov_grid.card_h;
+	for (int i = 0; i < n; i++) {
+		struct gs_slot s = ov_slot_now(list[i], now);
+		double x = s.cx - cw / 2, y = s.cy - ch / 2;
+		if (lx >= x + cw - 52 && lx <= x + cw && ly >= y && ly <= y + 52) { /* the close button (room for a finger) */
+			wlr_log(WLR_INFO, "overview: close %s", list[i]->xdg_toplevel->app_id ? list[i]->xdg_toplevel->app_id : "?");
+			bin_toplevel(list[i], 1, false, 0);
+			ov_layout(server, true);
+			ov_check_empty(server);
+			return;
+		}
+	}
+	struct wlr_box *b = &server->ov_bin;
+	if (lx >= b->x - 16 && lx <= b->x + b->width + 16 && ly >= b->y - 16 && ly <= b->y + b->height + 16) {
+		ov_clear_all(server);
+		return;
+	}
+	for (int i = 0; i < n; i++) {
+		struct gs_slot s = ov_slot_now(list[i], now);
+		if (lx >= s.cx - cw / 2 && lx <= s.cx + cw / 2 && ly >= s.cy - ch / 2 - GS_CARD_LABEL && ly <= s.cy + ch / 2) {
+			overview_set(server, false, list[i]);
+			return;
+		}
+	}
+	overview_set(server, false, NULL);
+}
+
+/* The card under a point, if any */
+static struct gs_toplevel *ov_card_at(struct gs_server *server, double lx, double ly) {
+	struct gs_toplevel *list[64];
+	int n = ov_cards(server, list);
+	double now = now_ms(), cw = server->ov_grid.card_w, ch = server->ov_grid.card_h;
+	for (int i = 0; i < n; i++) {
+		struct gs_slot s = ov_slot_now(list[i], now);
+		if (lx >= s.cx - cw / 2 && lx <= s.cx + cw / 2 && ly >= s.cy - ch / 2 && ly <= s.cy + ch / 2) {
+			return list[i];
+		}
+	}
+	return NULL;
 }
 
 /* ------------------------------------------------------------------ layer shell */
@@ -1796,14 +2253,283 @@ static void start_close_animation(struct gs_toplevel *t) {
 	schedule_frames(server);
 }
 
+/* ------------------------------------------------------------------ into the bin (genie) */
+
+
+static void ov_chrome_destroy(struct gs_toplevel *t);
+static void ov_layout(struct gs_server *server, bool animate);
+static void ov_check_empty(struct gs_server *server);
+
+/* Where the Dock's Trash is: the shell writes "cx cy size" (layout coords) to $XDG_RUNTIME_DIR/gosaab-trash
+ * whenever the Dock moves. No Dock: the bottom middle of the screen. */
+static void trash_spot(struct gs_server *server, struct gs_output *o, double *cx, double *cy, double *size) {
+	struct wlr_box full = full_area_of(server, o);
+	*cx = full.x + full.width / 2.0;
+	*cy = full.y + full.height - 44;
+	*size = 56;
+	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	char path[512];
+	snprintf(path, sizeof(path), "%s/gosaab-trash", runtime ? runtime : "/tmp");
+	FILE *f = fopen(path, "r");
+	if (f == NULL) {
+		return;
+	}
+	double x, y, s;
+	if (fscanf(f, "%lf %lf %lf", &x, &y, &s) == 3 && s > 8 &&
+			x >= full.x && x <= full.x + full.width && y >= full.y && y <= full.y + full.height) {
+		*cx = x;
+		*cy = y;
+		*size = s;
+	}
+	fclose(f);
+}
+
+static void genie_add(struct gs_closing *c, int fw, int fh, int n, double ex, double ey, double ew, double eh,
+		struct wlr_buffer *buffer, struct wlr_fbox src, const float color[4], int corners) {
+	/* keep only what's inside the frame (apps' own shadow margins stay out) */
+	double x0 = fmax(ex, 0), y0 = fmax(ey, 0), x1 = fmin(ex + ew, fw), y1 = fmin(ey + eh, fh);
+	if (x1 - x0 < 1 || y1 - y0 < 1 || ew <= 0 || eh <= 0) {
+		return;
+	}
+	if (buffer) {
+		src = (struct wlr_fbox){ src.x + (x0 - ex) / ew * src.width, src.y + (y0 - ey) / eh * src.height,
+			(x1 - x0) / ew * src.width, (y1 - y0) / eh * src.height };
+	}
+	bool down = c->g.axis == 0;
+	double m0 = (down ? y0 : x0) / (down ? fh : fw), m1 = (down ? y1 : x1) / (down ? fh : fw);
+	double ca = (down ? x0 : y0) / (down ? fw : fh), cb = (down ? x1 : y1) / (down ? fw : fh);
+	for (int k = 0; k < n; k++) {
+		double a = fmax(m0, (double)k / n), b = fmin(m1, (double)(k + 1) / n);
+		if (b - a <= 1e-9) {
+			continue;
+		}
+		struct gs_genie_piece *pc = &c->pieces[c->npieces++];
+		memset(pc, 0, sizeof(*pc));
+		pc->a = a; pc->b = b; pc->ca = ca; pc->cb = cb;
+		if (down && (corners & 1) && k == 0) {
+			pc->corner = 1;
+		} else if (down && (corners & 2) && b >= m1 - 1e-9 && m1 >= 1 - 1e-9) {
+			pc->corner = 2;
+		}
+		if (buffer) {
+			pc->buf = wlr_scene_buffer_create(c->tree, buffer);
+			if (pc->buf == NULL) {
+				c->npieces--;
+				continue;
+			}
+			double f0 = (a - m0) / (m1 - m0), f1 = (b - m0) / (m1 - m0);
+			struct wlr_fbox s = src;
+			if (down) {
+				s.y = src.y + f0 * src.height;
+				s.height = (f1 - f0) * src.height;
+			} else {
+				s.x = src.x + f0 * src.width;
+				s.width = (f1 - f0) * src.width;
+			}
+			wlr_scene_buffer_set_source_box(pc->buf, &s);
+		} else {
+			memcpy(pc->color, color, sizeof(pc->color));
+			pc->rect = wlr_scene_rect_create(c->tree, 1, 1, color);
+		}
+	}
+}
+
+static bool tick_genie(struct gs_closing *c, double now) {
+	double p = gs_anim_progress(&c->anim, now);
+	double gp = p, lift = 0;
+	if (c->bounce) { /* a little hop up first, like iOS when a card is flicked away */
+		double bf = BOUNCE_MS / (BOUNCE_MS + GENIE_MS);
+		if (p < bf) {
+			lift = sin(M_PI * p / bf) * 34;
+			gp = 0;
+		} else {
+			gp = (p - bf) / (1 - bf);
+		}
+	}
+	float alpha = (float)(1.0 - gs_smooth((gp - 0.8) / 0.2));
+	for (int i = 0; i < c->npieces; i++) {
+		struct gs_genie_piece *pc = &c->pieces[i];
+		struct wlr_scene_node *node = pc->buf ? &pc->buf->node : pc->rect ? &pc->rect->node : NULL;
+		if (node == NULL) {
+			continue;
+		}
+		double o[4];
+		if (!gs_genie_band(&c->g, gp, pc->a, pc->b, pc->ca, pc->cb, o)) {
+			wlr_scene_node_set_enabled(node, false);
+			continue;
+		}
+		double x, y, w, h;
+		if (c->g.axis == 0) {
+			x = o[2]; y = o[0]; w = o[3]; h = o[1];
+		} else {
+			x = o[0]; y = o[2]; w = o[1]; h = o[3];
+		}
+		y -= lift;
+		int ix = (int)lround(x), iy = (int)lround(y);
+		int iw = (int)lround(x + w) - ix, ih = (int)lround(y + h) - iy;
+		if (iw < 1 || ih < 1) {
+			wlr_scene_node_set_enabled(node, false);
+			continue;
+		}
+		wlr_scene_node_set_enabled(node, true);
+		wlr_scene_node_set_position(node, ix, iy);
+		int r = 0;
+		if (pc->corner) {
+			double full = c->g.C * (pc->cb - pc->ca);
+			r = (int)lround(c->radius * fmin(1.0, full > 0 ? w / full : 1));
+			r = r > ih ? ih : r;
+			r = r > iw / 2 ? iw / 2 : r;
+		}
+		if (pc->buf) {
+			wlr_scene_buffer_set_dest_size(pc->buf, iw, ih);
+			wlr_scene_buffer_set_opacity(pc->buf, alpha);
+			wlr_scene_buffer_set_corner_radii(pc->buf, pc->corner == 1 ? corner_radii_top(r) :
+				pc->corner == 2 ? corner_radii_bottom(r) : corner_radii_all(0));
+		} else {
+			float col[4];
+			scale_color(pc->color, alpha, col);
+			wlr_scene_rect_set_size(pc->rect, iw, ih);
+			wlr_scene_rect_set_color(pc->rect, col);
+			wlr_scene_rect_set_corner_radii(pc->rect, pc->corner == 1 ? corner_radii_top(r) : corner_radii_all(0));
+		}
+	}
+	return p < 1.0;
+}
+
+static int bin_timer_tick(void *data);
+
+/* Send a window into a bin, genie style (the Dock's Trash, or Mission Control's bin), then ask the app to
+ * close. `bounce`: hop up first (it was flicked away). `delay`: Clear all pours them in one after another. */
+static void bin_toplevel(struct gs_toplevel *t, int bin, bool bounce, double delay) {
+	if (t == NULL || t->binned || !t->mapped) {
+		return;
+	}
+	struct gs_server *server = t->server;
+	int fw = frame_w(t), fh = frame_h(t), th = title_h(t);
+	if (fw <= 0 || fh <= 0 || t->minimized || server->shutting_down) {
+		close_toplevel(t);
+		return;
+	}
+	update_toplevel_visual(t, now_ms()); /* vis_* = where it is drawn right now */
+	double s0 = t->vis_s > 0.01 ? t->vis_s : 1.0;
+	double X = t->vis_x, Y = t->vis_y, W = fw * s0, H = fh * s0;
+	double tx, ty, tw;
+	if (bin == 1) {
+		tx = server->ov_bin.x + OV_BIN_W / 2.0;
+		ty = server->ov_bin.y + OV_BIN_W * 0.4;
+		tw = OV_BIN_W * 0.5;
+	} else {
+		double cx, cy, size;
+		trash_spot(server, toplevel_output(t), &cx, &cy, &size);
+		tx = cx;
+		ty = cy - size * 0.22;
+		tw = size * 0.45;
+	}
+	struct gs_closing *c = calloc(1, sizeof(*c));
+	c->server = server;
+	c->tree = wlr_scene_tree_create(server->layers.closing);
+	c->genie = true;
+	c->bounce = bounce;
+	c->bin = bin;
+	c->radius = CORNER_RADIUS * s0;
+	bool down = !(ty < Y + H * 0.75 && tx > X + W); /* bin off to the right: pour sideways */
+	c->g = down ? (struct gs_genie){ 0, Y, H, X, W, ty, tx, tw } : (struct gs_genie){ 1, X, W, Y, H, tx, ty, tw };
+	int n = (int)(c->g.M / 4); /* thin bands: they stretch out along the curve */
+	n = n < 24 ? 24 : (n > 160 ? 160 : n);
+	c->pieces = calloc((size_t)n * 6, sizeof(*c->pieces));
+	struct wlr_fbox none = { 0 };
+	if (th > 0) {
+		genie_add(c, fw, fh, n, 0, 0, fw, th, NULL, none,
+			t->activated ? COLOR_TITLE_ACTIVE : COLOR_TITLE_INACTIVE, 1);
+		for (int i = 0; i < 3; i++) {
+			int d = chrome->d;
+			genie_add(c, fw, fh, n, gs_button_cx(chrome, fw, i) - d / 2.0, (th - d) / 2.0, d, d, NULL, none,
+				t->activated ? COLOR_BUTTONS[i] : COLOR_BUTTON_INACTIVE, 0);
+		}
+		if (t->tb.title_buffer) {
+			genie_add(c, fw, fh, n, (fw - t->tb.title_w) / 2.0, (th - t->tb.title_h) / 2.0, t->tb.title_w,
+				t->tb.title_h, t->tb.title_buffer,
+				(struct wlr_fbox){ 0, 0, t->tb.title_buffer->width, t->tb.title_buffer->height }, NULL, 0);
+		}
+	}
+	struct wlr_box *geo = content_geo(t);
+	if (t->last_buffer != NULL && t->last_w > 0 && t->last_h > 0) {
+		genie_add(c, fw, fh, n, -geo->x, th - geo->y, t->last_w, t->last_h, t->last_buffer,
+			(struct wlr_fbox){ 0, 0, t->last_buffer->width, t->last_buffer->height }, NULL, th > 0 ? 2 : 3);
+	}
+	double now = now_ms();
+	double dur = anim_ms(GENIE_MS + (bounce ? BOUNCE_MS : 0));
+	gs_anim_start(&c->anim, now + delay, dur);
+	wl_list_insert(&server->closing, &c->link);
+	tick_genie(c, now);
+	wlr_log(WLR_INFO, "into the bin (%s): %s", bin == 1 ? "Mission Control" : "Trash",
+		t->xdg_toplevel->app_id ? t->xdg_toplevel->app_id : "?");
+	/* the bin's lid opens (and it blushes red) while the window pours in, then shuts */
+	double land = now + delay + dur;
+	if (bin == 1) {
+		if (server->ov_bin_close_at < now) {
+			server->ov_bin_open_at = now + delay + (bounce ? anim_ms(BOUNCE_MS) : 0);
+		}
+		server->ov_bin_close_at = fmax(server->ov_bin_close_at, land + 80);
+	} else {
+		char call[64];
+		snprintf(call, sizeof(call), "shell trashGulp %d", (int)(delay + dur + 80));
+		shell_ipc(call);
+	}
+	shell_ipc("shell haptic tick");
+	t->binned = true;
+	t->binned_at = now;
+	if (t->in_overview) {
+		t->in_overview = false;
+		ov_chrome_destroy(t);
+	}
+	update_toplevel_visual(t, now);
+	close_toplevel(t);
+	if (server->bin_timer) {
+		wl_event_source_timer_update(server->bin_timer, 3500);
+	}
+	schedule_frames(server);
+}
+
+/* An app that didn't close after all (it asked "Save changes?") comes back out of the bin */
+static int bin_timer_tick(void *data) {
+	struct gs_server *server = data;
+	double now = now_ms();
+	struct gs_toplevel *t;
+	wl_list_for_each(t, &server->toplevels, link) {
+		if (t->binned && t->mapped && now - t->binned_at > 3000) {
+			t->binned = false;
+			gs_anim_start(&t->open, now, anim_ms(OPEN_MS));
+			if (server->overview) {
+				t->in_overview = true;
+				ov_layout(server, true);
+			}
+			update_toplevel_visual(t, now);
+		}
+	}
+	schedule_frames(server);
+	return 0;
+}
+
 static void toplevel_unmap(struct wl_listener *listener, void *data) {
 	struct gs_toplevel *t = wl_container_of(listener, t, unmap);
 	struct gs_server *server = t->server;
-	overview_set(server, false, NULL);
+	bool card = t->in_overview;
+	t->in_overview = false;
+	ov_chrome_destroy(t);
+	if (server->edge_t == t) {
+		server->edge_t = NULL;
+	}
+	if (server->ov_touch_card == t) {
+		server->ov_touch_card = NULL;
+	}
 	forget_toplevel(server, t);
-	if (!server->shutting_down) {
+	if (!server->shutting_down && !t->binned) {
 		start_close_animation(t);
 	}
+	t->binned = false;
+	t->swipe_pull = 0;
+	t->swipe_anim.active = false;
 	ftl_destroy(t);
 	t->min_anim.active = false;
 	t->mapped = false;
@@ -1824,6 +2550,10 @@ static void toplevel_unmap(struct wl_listener *listener, void *data) {
 	if (was_focused && !server->shutting_down) {
 		wlr_seat_keyboard_clear_focus(server->seat);
 		focus_toplevel(focused_toplevel(server));
+	}
+	if (card && server->overview) { /* closed some other way: the cards after it move up */
+		ov_layout(server, true);
+		ov_check_empty(server);
 	}
 }
 
@@ -2949,7 +3679,7 @@ static bool handle_keybinding(struct gs_server *server, uint32_t mods, xkb_keysy
 	struct gs_toplevel *t = focused_toplevel(server);
 	switch (sym) {
 	case XKB_KEY_q:
-		close_toplevel(t);
+		bin_toplevel(t, 0, false, 0);
 		return true;
 	case XKB_KEY_m:
 		minimize_toplevel(t);
@@ -3409,24 +4139,9 @@ static void press_at(struct gs_server *server, double lx, double ly) {
 	}
 	tooltip_hide(server);
 	struct gs_hit hit = hit_test(server, lx, ly);
-	if (server->overview) { /* pick a window, or click the desktop to go back */
-		/* by where the window sits in Mission Control, not by what's drawn on top: on a GPD a shell or
-		 * keyboard layer over the windows made every pick go back to the app you were in */
-		struct gs_toplevel *pick = NULL, *o;
-		wl_list_for_each(o, &server->toplevels, link) { /* front-most first */
-			if (!o->in_overview || o->minimized) {
-				continue;
-			}
-			double hw = frame_w(o) * o->ov.scale / 2, hh = frame_h(o) * o->ov.scale / 2;
-			if (lx >= o->ov.cx - hw && lx <= o->ov.cx + hw && ly >= o->ov.cy - hh && ly <= o->ov.cy + hh) {
-				pick = o;
-				break;
-			}
-		}
-		if (pick == NULL && hit.toplevel && !hit.toplevel->minimized) {
-			pick = hit.toplevel;
-		}
-		overview_set(server, false, pick);
+	if (server->overview) { /* a close button, the bin, a card - by where cards sit, not by what's drawn on top:
+		 * on a GPD a shell or keyboard layer over the windows made every pick go back to the app you were in */
+		ov_press(server, lx, ly);
 		return;
 	}
 	struct gs_toplevel *t = hit.toplevel;
@@ -3442,8 +4157,8 @@ static void press_at(struct gs_server *server, double lx, double ly) {
 	focus_toplevel(t);
 	double now = now_ms();
 	switch (hit.part) {
-	case GS_PART_CLOSE:
-		close_toplevel(t);
+	case GS_PART_CLOSE: /* into the Dock's Trash, genie style */
+		bin_toplevel(t, 0, false, 0);
 		break;
 	case GS_PART_MINIMIZE:
 		minimize_toplevel(t);
@@ -3506,40 +4221,84 @@ static void cursor_axis(struct wl_listener *listener, void *data) {
 	struct gs_server *server = wl_container_of(listener, server, cursor_axis);
 	struct wlr_pointer_axis_event *event = data;
 	user_activity(server);
+	bool finger = event->source == WL_POINTER_AXIS_SOURCE_FINGER;
+	bool vertical = event->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL;
+	if (server->overview) {
+		/* the cards scroll; two fingers pulled down past the top leave Mission Control */
+		if (vertical) {
+			if (event->delta == 0 && finger) {
+				server->ov_overscroll = 0; /* fingers lifted */
+			} else {
+				double d = event->delta * (finger ? 1.6 : 3.0);
+				if (server->ov_scroll <= 0 && d < 0 && finger) {
+					server->ov_overscroll += d;
+					if (server->ov_overscroll < -160) {
+						server->ov_overscroll = 0;
+						overview_set(server, false, NULL);
+					}
+				} else {
+					server->ov_overscroll = 0;
+				}
+				ov_scroll_by(server, d);
+			}
+		}
+		return;
+	}
+	/* two fingers on the touchpad over the desktop, Dock or top bar (not over an app, which scrolls):
+	 * up = recent apps, down = Control Centre */
+	if (finger && vertical && !server->locked) {
+		if (event->delta == 0) {
+			server->two_acc = 0;
+			server->two_done = false;
+		} else {
+			struct gs_hit h = hit_test(server, server->cursor->x, server->cursor->y);
+			struct gs_toplevel *t = h.toplevel;
+			struct wlr_surface *surface = h.surface;
+			struct wlr_layer_surface_v1 *ls = surface ? wlr_layer_surface_v1_try_from_wlr_surface(surface) : NULL;
+			bool desk = t == NULL && (surface == NULL || (ls && (ls->current.layer <= ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM ||
+				(ls->namespace && (strncmp(ls->namespace, "gosaab-dock", 11) == 0 ||
+				strncmp(ls->namespace, "gosaab-bar", 10) == 0)))));
+			if (desk) {
+				/* natural scrolling (the default): fingers up scroll the page down, so delta > 0 */
+				bool natural = input_setting("natural_scroll", true);
+				double up = natural ? event->delta : -event->delta;
+				if (!server->two_done) {
+					server->two_acc += up;
+					if (server->two_acc > 90) {
+						server->two_done = true;
+						overview_set(server, true, NULL);
+					} else if (server->two_acc < -90) {
+						server->two_done = true;
+						shell_ipc("controlcenter toggle");
+					}
+				}
+				return;
+			}
+		}
+	}
 	wlr_seat_pointer_notify_axis(server->seat, event->time_msec, event->orientation, event->delta,
 		event->delta_discrete, event->source, event->relative_direction);
 }
 
-/* Touchpad: three/four fingers left/right change space, up shows Mission Control, down leaves it */
+/* Touchpad swipes with three or more fingers go to the app under the pointer (Gill(OS)'s own gestures
+ * are two-finger: up over the desktop = recent apps, down = Control Centre; see cursor_axis) */
 static void swipe_begin(struct wl_listener *listener, void *data) {
 	struct gs_server *server = wl_container_of(listener, server, swipe_begin);
-	struct wlr_pointer_swipe_begin_event *event = data;
-	server->swipe_fingers = event->fingers;
-	server->swipe_dx = server->swipe_dy = 0;
+	struct wlr_pointer_swipe_begin_event *e = data;
 	user_activity(server);
+	wlr_pointer_gestures_v1_send_swipe_begin(server->gestures, server->seat, e->time_msec, e->fingers);
 }
 
 static void swipe_update(struct wl_listener *listener, void *data) {
 	struct gs_server *server = wl_container_of(listener, server, swipe_update);
-	struct wlr_pointer_swipe_update_event *event = data;
-	server->swipe_dx += event->dx;
-	server->swipe_dy += event->dy;
+	struct wlr_pointer_swipe_update_event *e = data;
+	wlr_pointer_gestures_v1_send_swipe_update(server->gestures, server->seat, e->time_msec, e->dx, e->dy);
 }
 
 static void swipe_end(struct wl_listener *listener, void *data) {
 	struct gs_server *server = wl_container_of(listener, server, swipe_end);
-	struct wlr_pointer_swipe_end_event *event = data;
-	if (event->cancelled || server->swipe_fingers < 3 || server->locked) {
-		return;
-	}
-	double dx = server->swipe_dx, dy = server->swipe_dy;
-	if (fabs(dx) > fabs(dy) && fabs(dx) > 80) {
-		workspace_switch(server, server->ws + (dx < 0 ? 1 : -1)); /* natural: swipe left = next space */
-	} else if (dy < -80) {
-		overview_set(server, true, NULL);
-	} else if (dy > 80) {
-		overview_set(server, false, NULL);
-	}
+	struct wlr_pointer_swipe_end_event *e = data;
+	wlr_pointer_gestures_v1_send_swipe_end(server->gestures, server->seat, e->time_msec, e->cancelled);
 }
 
 /* Pinch (zoom) and hold go to the app under the pointer: pinch-zoom in browsers, maps, photos */
@@ -3644,6 +4403,15 @@ static int edge_kind_at(struct gs_server *server, double lx, double ly) {
 	if (ly >= full.y + full.height - EDGE_BAND) {
 		return 1;
 	}
+	/* left and right edges, away from the corners: Android-style "back" */
+	if (ly > full.y + full.height * 0.12 && ly < full.y + full.height * 0.88) {
+		if (lx <= full.x + EDGE_BAND) {
+			return 5;
+		}
+		if (lx >= full.x + full.width - EDGE_BAND) {
+			return 6;
+		}
+	}
 	if (ly <= full.y + EDGE_BAND - 4) {
 		if (lx < full.x + full.width * 0.3) {
 			return 2;
@@ -3657,6 +4425,57 @@ static int edge_kind_at(struct gs_server *server, double lx, double ly) {
 		}
 	}
 	return 0;
+}
+
+/* ---- back gesture: pull a finger in from the left or right edge, like Android. A glass bulge with an
+ * arrow follows the finger; let go once it's pulled far enough and the app gets "Back" (the browser's
+ * back, Settings' back, Escape-like "go back" in apps that know the Back key). */
+#define BACK_TRIGGER 90  /* px to pull before it counts */
+#define BACK_MAX 130
+
+static void back_visual(struct gs_server *server, int side, double y, double pull) {
+	if (server->back_tree) {
+		wlr_scene_node_destroy(&server->back_tree->node);
+		server->back_tree = NULL;
+	}
+	if (pull <= 4) {
+		schedule_frames(server);
+		return;
+	}
+	struct wlr_box full = full_area_of(server, output_at(server, side == 5 ? 0 : 1e6, y));
+	double k = pull > BACK_MAX ? 1.0 : pull / BACK_MAX;
+	bool ready = pull >= BACK_TRIGGER;
+	int w = (int)(14 + 40 * k), h = (int)(150 + 30 * k);
+	int x = side == 5 ? full.x - w / 2 : full.x + full.width - w / 2;
+	int yy = (int)y - h / 2;
+	server->back_tree = wlr_scene_tree_create(server->layers.overlay);
+	wlr_scene_node_set_position(&server->back_tree->node, x, yy);
+	struct wlr_scene_blur *blur = wlr_scene_blur_create(server->back_tree, w, h);
+	wlr_scene_blur_set_corner_radii(blur, corner_radii_all(w / 2));
+	float a = 0.55f + 0.35f * (float)k;
+	struct wlr_scene_rect *bg = wlr_scene_rect_create(server->back_tree, w, h,
+		ready ? (float[4]){ 0.04f * a, 0.52f * a, 1.0f * a, a } : (float[4]){ 0.12f * a, 0.12f * a, 0.15f * a, a });
+	wlr_scene_rect_set_corner_radii(bg, corner_radii_all(w / 2));
+	/* the arrow sits on the visible half of the bulge and grows as it's pulled */
+	static const float white[4] = { 1, 1, 1, 1 };
+	char font[32];
+	snprintf(font, sizeof(font), "Inter Bold %d", (int)(12 + 8 * k));
+	int ax = side == 5 ? w / 2 + (int)(4 * k) : (int)(4 - 4 * k);
+	menu_text(server->back_tree, side == 5 ? "\u2039" : "\u203a", font, white, ax + 2, h / 2 - (int)(12 + 6 * k));
+	schedule_frames(server);
+}
+
+static void send_back(struct gs_server *server) {
+	struct wlr_keyboard *kb = wlr_seat_get_keyboard(server->seat);
+	wlr_log(WLR_INFO, "back gesture: Back key sent to the focused app%s",
+		kb && server->seat->keyboard_state.focused_surface ? "" : " (none has the keyboard)");
+	if (kb == NULL || server->seat->keyboard_state.focused_surface == NULL) {
+		return;
+	}
+	uint32_t t = (uint32_t)now_ms();
+	wlr_seat_keyboard_notify_key(server->seat, t, KEY_BACK, WL_KEYBOARD_KEY_STATE_PRESSED);
+	wlr_seat_keyboard_notify_key(server->seat, t + 1, KEY_BACK, WL_KEYBOARD_KEY_STATE_RELEASED);
+	shell_ipc("shell haptic tick");
 }
 
 static void edge_action(struct gs_server *server, int kind) {
@@ -3682,29 +4501,79 @@ static void edge_action(struct gs_server *server, int kind) {
 	}
 }
 
-/* Three fingers swiped together: sideways = switch app, up = Mission Control, down = back */
-static void three_finger_action(struct gs_server *server) {
-	if (server->three_n <= 0 || server->locked) {
-		return;
+#define CLOSE_PULL 0.38 /* of the screen's height: let go above this and the app goes into the bin */
+
+/* The app that follows a finger up from the bottom edge */
+static struct gs_toplevel *edge_app(struct gs_server *server) {
+	struct gs_toplevel *f = focused_toplevel(server);
+	if (f && f->mapped && !f->minimized && !f->binned && f->ws == server->ws) {
+		return f;
 	}
-	double dx = server->three_dx / server->three_n, dy = server->three_dy / server->three_n;
-	if (fabs(dx) > fabs(dy) && fabs(dx) > 100) {
-		if (dx < 0) {
-			/* the app used just before this one (like a quick Alt+Tab) */
-			struct gs_toplevel *f = focused_toplevel(server), *t;
-			wl_list_for_each(t, &server->toplevels, link) {
-				if (t != f && t->mapped && !t->minimized && t->ws == server->ws) {
-					focus_toplevel(t);
-					break;
-				}
-			}
+	return NULL;
+}
+
+/* Is this the bare desktop (the wallpaper, nothing on it)? */
+static bool desk_at(struct gs_server *server, double lx, double ly) {
+	struct gs_hit h = hit_test(server, lx, ly);
+	if (h.toplevel) {
+		return false;
+	}
+	if (h.surface == NULL) {
+		return true;
+	}
+	struct wlr_layer_surface_v1 *ls = wlr_layer_surface_v1_try_from_wlr_surface(h.surface);
+	return ls && ls->current.layer <= ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM;
+}
+
+/* ---- a finger on Mission Control: tap (close button, bin, card), drag to scroll the cards, or flick a card
+ * up and it hops and pours into the bin */
+#define FLICK_SPEED 0.55 /* px/ms upward, early in the drag: a flick, not a scroll */
+#define FLICK_AWAY 80    /* px a card must be pulled up to go */
+
+static void ov_touch_move(struct gs_server *server, double lx, double ly) {
+	double now = now_ms();
+	double dx = lx - server->ov_touch_x0, dy = ly - server->ov_touch_y0;
+	double dt = now - server->ov_touch_lastt;
+	if (dt > 0) {
+		server->ov_touch_vy = (ly - server->ov_touch_lasty) / dt;
+	}
+	server->ov_touch_lasty = ly;
+	server->ov_touch_lastt = now;
+	if (server->ov_touch_mode == 0 && hypot(dx, dy) > 14) {
+		double speed = -dy / fmax(1.0, now - server->ov_touch_t0);
+		server->ov_touch_mode = server->ov_touch_card && dy < 0 && fabs(dy) > fabs(dx) * 1.2 &&
+			(speed > FLICK_SPEED || server->ov_scroll_max <= 0) ? 2 : 1;
+	}
+	if (server->ov_touch_mode == 1) {
+		ov_scroll_by(server, server->ov_touch_scroll0 - dy - server->ov_scroll);
+	} else if (server->ov_touch_mode == 2 && server->ov_touch_card) {
+		struct gs_toplevel *t = server->ov_touch_card;
+		t->ov_lift_anim.active = false;
+		t->ov_lift = dy < 0 ? dy : dy * 0.2;
+		update_toplevel_visual(t, now);
+		schedule_frames(server);
+	}
+}
+
+static void ov_touch_release(struct gs_server *server) {
+	int mode = server->ov_touch_mode;
+	struct gs_toplevel *t = server->ov_touch_card;
+	server->ov_touch_id = -1;
+	server->ov_touch_card = NULL;
+	if (mode == 0) {
+		ov_press(server, server->ov_touch_x0, server->ov_touch_y0);
+	} else if (mode == 2 && t) {
+		if (t->ov_lift < -FLICK_AWAY || server->ov_touch_vy < -0.8) {
+			bin_toplevel(t, 1, true, 0);
+			t->ov_lift = 0;
+			ov_layout(server, true);
+			ov_check_empty(server);
 		} else {
-			focus_next_toplevel(server);
+			t->ov_lift_from = t->ov_lift;
+			t->ov_lift = 0;
+			gs_anim_start(&t->ov_lift_anim, now_ms(), anim_ms(320));
+			schedule_frames(server);
 		}
-	} else if (dy < -100) {
-		overview_set(server, true, NULL);
-	} else if (dy > 100) {
-		overview_set(server, false, NULL);
 	}
 }
 
@@ -3721,37 +4590,32 @@ static void touch_press(struct gs_server *server, int32_t id, uint32_t time, dou
 		server->fingers[i].y0 = server->fingers[i].y = ly;
 		server->fingers[i].used = false;
 	}
-	if (server->three_finger) {
-		return;
-	}
-	if (server->nfingers >= 3 && now_ms() - server->three_t0 < 400 && !server->locked) {
-		/* three fingers landed together: a system gesture. Lift the fingers apps already got. */
-		server->three_finger = true;
-		server->three_dx = server->three_dy = 0;
-		server->three_n = 0;
-		for (int i = 0; i < server->nfingers; i++) {
-			int32_t fid = server->fingers[i].id;
-			if (fid == server->touch_grab_id) {
-				server->touch_grab_id = -1;
-				server->cursor_mode = CURSOR_PASSTHROUGH;
-				server->grabbed = NULL;
-				server->snap_zone = 0;
-				wlr_scene_node_set_enabled(&server->snap_preview->node, false);
-			} else if (wlr_seat_touch_get_point(server->seat, fid)) {
-				wlr_seat_touch_notify_up(server->seat, time, fid);
-			}
-		}
-		server->edge_id = -1;
-		return;
-	}
 	if (!server->locked && server->edge_id < 0 && server->nfingers == 1) {
 		int kind = edge_kind_at(server, lx, ly);
 		if (kind) {
 			server->edge_id = id;
 			server->edge_kind = kind;
 			server->edge_done = false;
+			server->edge_t = kind == 1 && !server->overview ? edge_app(server) : NULL;
 			return;
 		}
+	}
+	if (server->overview && server->nfingers == 1 && server->ov_touch_id < 0 && !server->locked) {
+		server->ov_touch_id = id;
+		server->ov_touch_mode = 0;
+		server->ov_touch_x0 = lx;
+		server->ov_touch_y0 = server->ov_touch_lasty = ly;
+		server->ov_touch_t0 = server->ov_touch_lastt = now_ms();
+		server->ov_touch_vy = 0;
+		server->ov_touch_scroll0 = server->ov_scroll;
+		server->ov_touch_card = ov_card_at(server, lx, ly);
+		return;
+	}
+	if (!server->overview && !server->locked && server->nfingers == 1 && server->desk_id < 0 &&
+			server->touch_grab_id < 0 && desk_at(server, lx, ly)) {
+		server->desk_id = id; /* down = Control Centre; a tap goes to the wallpaper on lift */
+		server->desk_done = false;
+		return;
 	}
 	touch_press_normal(server, id, time, lx, ly);
 }
@@ -3763,17 +4627,75 @@ static void touch_move(struct gs_server *server, int32_t id, uint32_t time, doub
 		server->fingers[fi].x = lx;
 		server->fingers[fi].y = ly;
 	}
-	if (server->three_finger) {
+	if (id == server->edge_id && (server->edge_kind == 5 || server->edge_kind == 6)) {
+		if (fi >= 0) {
+			double dx = lx - server->fingers[fi].x0;
+			double pull = server->edge_kind == 5 ? dx : -dx;
+			bool was = server->back_pull >= BACK_TRIGGER;
+			server->back_pull = pull < 0 ? 0 : pull;
+			if (server->back_pull > 6) {
+				server->edge_done = true; /* a pull, not a tap */
+			}
+			if (was != (server->back_pull >= BACK_TRIGGER) && server->back_pull >= BACK_TRIGGER) {
+				shell_ipc("shell haptic tick"); /* far enough: let go to go back */
+			}
+			back_visual(server, server->edge_kind, ly, server->back_pull);
+		}
+		return;
+	}
+	if (id == server->edge_id && server->edge_kind == 1) { /* up from the bottom */
+		if (fi < 0) {
+			return;
+		}
+		double pull = server->fingers[fi].y0 - ly;
+		pull = pull < 0 ? 0 : pull;
+		if (server->overview) { /* recent apps showing: swipe up again to put them away */
+			if (!server->edge_done && pull > EDGE_TRIGGER) {
+				server->edge_done = true;
+				overview_set(server, false, NULL);
+			}
+			return;
+		}
+		struct gs_toplevel *t = server->edge_t;
+		if (t == NULL) { /* nothing open: recent apps (there may be some on other screens later) */
+			if (!server->edge_done && pull > EDGE_TRIGGER) {
+				server->edge_done = true;
+				overview_set(server, true, NULL);
+			}
+			return;
+		}
+		double limit = full_area_of(server, toplevel_output(t)).height * CLOSE_PULL;
+		if (pull > 6) {
+			server->edge_done = true;
+		}
+		if ((t->swipe_pull >= limit) != (pull >= limit)) {
+			shell_ipc("shell haptic tick"); /* far enough: let go and it goes into the bin */
+		}
+		t->swipe_anim.active = false;
+		t->swipe_pull = pull;
+		update_toplevel_visual(t, now_ms());
+		schedule_frames(server);
 		return;
 	}
 	if (id == server->edge_id) {
 		if (!server->edge_done && fi >= 0) {
 			double dy = ly - server->fingers[fi].y0;
-			bool go = server->edge_kind == 1 ? dy < -EDGE_TRIGGER : dy > EDGE_TRIGGER;
-			if (go) {
+			if (dy > EDGE_TRIGGER) {
 				server->edge_done = true;
 				edge_action(server, server->edge_kind);
 			}
+		}
+		return;
+	}
+	if (id == server->ov_touch_id) {
+		ov_touch_move(server, lx, ly);
+		return;
+	}
+	if (id == server->desk_id) {
+		if (!server->desk_done && fi >= 0 && ly - server->fingers[fi].y0 > EDGE_TRIGGER) {
+			server->desk_done = true;
+			wlr_log(WLR_INFO, "desktop swipe down: Control Centre");
+			shell_ipc("controlcenter toggle");
 		}
 		return;
 	}
@@ -3792,22 +4714,50 @@ static void touch_move(struct gs_server *server, int32_t id, uint32_t time, doub
 
 static void touch_release(struct gs_server *server, int32_t id, uint32_t time) {
 	int fi = finger_find(server, id);
-	if (server->three_finger) {
-		if (fi >= 0) {
-			server->three_dx += server->fingers[fi].x - server->fingers[fi].x0;
-			server->three_dy += server->fingers[fi].y - server->fingers[fi].y0;
-			server->three_n++;
-		}
-		finger_remove(server, fi);
-		if (server->nfingers == 0) {
-			server->three_finger = false;
-			three_finger_action(server);
-		}
-		return;
-	}
 	if (id == server->edge_id) {
 		server->edge_id = -1;
+		struct gs_toplevel *et = server->edge_t;
+		server->edge_t = NULL;
+		if (server->edge_kind == 1 && et && !server->overview) {
+			double pull = et->swipe_pull;
+			double limit = full_area_of(server, toplevel_output(et)).height * CLOSE_PULL;
+			if (pull >= limit) { /* high enough: it hops and pours into the Dock's Trash */
+				wlr_log(WLR_INFO, "swipe up: closing %s", et->xdg_toplevel->app_id ? et->xdg_toplevel->app_id : "?");
+				bin_toplevel(et, 0, true, 0);
+				et->swipe_pull = 0;
+			} else if (pull > 0) { /* drops back into place; far enough for recent apps */
+				et->swipe_from = pull;
+				et->swipe_pull = 0;
+				gs_anim_start(&et->swipe_anim, now_ms(), anim_ms(340));
+				if (pull >= EDGE_TRIGGER) {
+					overview_set(server, true, NULL);
+				}
+				schedule_frames(server);
+			}
+		}
+		if (server->edge_kind == 5 || server->edge_kind == 6) {
+			bool go = server->back_pull >= BACK_TRIGGER;
+			server->back_pull = 0;
+			back_visual(server, server->edge_kind, 0, 0);
+			if (go) {
+				send_back(server);
+			}
+		}
 		if (!server->edge_done && fi >= 0) { /* it was just a tap near the edge: give it to whatever is there */
+			touch_press_normal(server, id, time, server->fingers[fi].x0, server->fingers[fi].y0);
+			touch_release_normal(server, id, time);
+		}
+		finger_remove(server, fi);
+		return;
+	}
+	if (id == server->ov_touch_id) {
+		finger_remove(server, fi);
+		ov_touch_release(server);
+		return;
+	}
+	if (id == server->desk_id) {
+		server->desk_id = -1;
+		if (!server->desk_done && fi >= 0) { /* just a tap: give it to the wallpaper (desktop widgets) */
 			touch_press_normal(server, id, time, server->fingers[fi].x0, server->fingers[fi].y0);
 			touch_release_normal(server, id, time);
 		}
@@ -4238,6 +5188,13 @@ static int test_click_tick(void *data) {
 					touch_move(server, 8, 0, x + (x2 - x) * i / 10, y + (y2 - y) * i / 10);
 				}
 				touch_release(server, 8, 0);
+			} else if (sscanf(line, "swipehold %lf %lf %lf %lf", &x, &y, &x2, &y2) == 4) { /* ...and keep it down */
+				touch_press(server, 8, 0, x, y);
+				for (int i = 1; i <= 10; i++) {
+					touch_move(server, 8, 0, x + (x2 - x) * i / 10, y + (y2 - y) * i / 10);
+				}
+			} else if (strncmp(line, "lift", 4) == 0) {
+				touch_release(server, 8, 0);
 			} else if (sscanf(line, "tap %lf %lf", &x, &y) == 2) { /* a finger tap on the touchscreen */
 				touch_press(server, 7, 0, x, y);
 				touch_release(server, 7, 0);
@@ -4505,6 +5462,9 @@ int main(int argc, char *argv[]) {
 	wl_signal_add(&server.cursor->events.hold_end, &server.hold_end);
 	server.touch_grab_id = -1;
 	server.edge_id = -1;
+	server.ov_touch_id = -1;
+	server.desk_id = -1;
+	server.bin_timer = wl_event_loop_add_timer(loop, bin_timer_tick, &server);
 	server.menu_hover = -1;
 	server.hover_timer = wl_event_loop_add_timer(loop, hover_tick, &server);
 	server.touch_timer = wl_event_loop_add_timer(loop, touch_timer_tick, &server);

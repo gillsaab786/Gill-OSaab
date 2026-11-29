@@ -319,7 +319,9 @@ EOF9
   echo "ws 1" >>"$CLICKS"; sleep 1.0; shot 37m-before-pick
   F=($(lights 37m-before-pick))
   echo overview >>"$CLICKS"; sleep 1.2; shot 32b-mission-control-again
-  click 960 290; sleep 1.2; shot 32c-picked-window-1   # "Window 1", top middle (Window 3 went to space 3)
+  P1=($(grep -o 'overview card 1: [^ ]* at [0-9]*,[0-9]*' "$OUT/gosaab-wm-chrome.log" | tail -1 | sed 's/.* at \([0-9]*\),\([0-9]*\)/\1 \2/'))
+  echo "second card at: ${P1[*]:-none}"
+  click ${P1[0]:-960} ${P1[1]:-290}; sleep 1.2; shot 32c-picked-window-1   # the app used before the front one
   G=($(lights 32c-picked-window-1)); echo "front window before: ${F[*]:-none}, after picking: ${G[*]:-none}"
   check "Mission Control: picking another window brings it to the front" "[ \${#G[@]} -eq 6 ] && [ \"\${G[*]}\" != \"\${F[*]}\" ]"
   # touch: swipe up from the bottom edge opens Mission Control; the touch makes title bars big
@@ -350,6 +352,22 @@ EOF9b
     Z=($(lights 37f-snap-zone)); echo "after picking the left zone: ${Z[*]:-none}"
     check "snap layouts: clicking a zone snaps the window there (left half)" "[ \${#Z[@]} -eq 6 ] && [ \${Z[0]} -lt 960 ] && [ \${Z[0]} -gt 800 ]"
   fi
+  # Android-style back: pull a finger in from the left edge; a bulge with an arrow follows it, letting
+  # go far enough sends the app "Back"
+  echo "swipehold 2 540 150 540" >>"$CLICKS"; sleep 0.8; shot 37g-back-gesture
+  echo "lift" >>"$CLICKS"; sleep 0.8
+  echo touchreset >>"$CLICKS"; sleep 0.8 # Mac-size buttons again for the mouse tests below
+  python3 - "$OUT" <<'EOFB' || fail=1
+import sys
+from PIL import Image
+im = Image.open(f"{sys.argv[1]}/37g-back-gesture.png").convert("RGB")
+px = [im.getpixel((x, y)) for x in range(0, 60, 3) for y in range(460, 620, 6)]
+blue = sum(1 for p in px if p[2] > 150 and p[0] < 90)
+print("back bulge blue pixels", blue)
+print(("PASS: " if blue > 20 else "FAIL: ") + "pulling from the edge shows the back bulge (blue: far enough)")
+sys.exit(0 if blue > 20 else 1)
+EOFB
+  check "letting go sends Back to the app" "grep -q 'back gesture: Back key sent' \"$OUT/gosaab-wm-chrome.log\""
   # Split screen: drag the front window's title bar to the left edge -> left half
   shot 38-before-snap
   S=($(lights 38-before-snap)); echo "front window lights: ${S[*]:-none}"
@@ -375,6 +393,39 @@ EOF9b
   else
     echo "FAIL: no front window found for the snap test"; fail=1
   fi
+  # Recent apps as cards: the close button pours the app into the bin and the next card takes its place
+  # (clicking the same spot again closes the next one); a card flicked up goes too; the bin clears all.
+  # One finger up from the bottom, high enough, sends the app into the Trash; down on the desktop opens
+  # Control Centre.
+  pkill -x foot 2>/dev/null; sleep 1.0
+  for n in 1 2 3 4 5; do foot -W 70x18 -T "Card $n" -e sh -c 'sleep 300' & sleep 0.5; done
+  sleep 1.2
+  echo overview >>"$CLICKS"; sleep 1.2; shot 42-recent-cards
+  CARD0=($(grep -o 'overview card 0: [^ ]* at [0-9]*,[0-9]* (card [0-9]*x[0-9]*' "$OUT/gosaab-wm-chrome.log" | tail -1 | \
+    sed 's/.* at \([0-9]*\),\([0-9]*\) (card \([0-9]*\)x\([0-9]*\)/\1 \2 \3 \4/'))
+  echo "first card: ${CARD0[*]:-none}"
+  if [ ${#CARD0[@]} -eq 4 ]; then
+    xx=$((CARD0[0] + CARD0[2] / 2 - 25)); xy=$((CARD0[1] - CARD0[3] / 2 + 25))
+    before=$(pgrep -c -x foot)
+    click $xx $xy; sleep 0.3; shot 42b-genie-into-bin
+    sleep 1.0; shot 42c-next-card-in-place
+    click $xx $xy; sleep 1.4
+    check "recent apps: the close button sends the app into the bin and the next card takes its place" "[ \$(pgrep -c -x foot) -eq \$((before - 2)) ]"
+    echo "swipe ${CARD0[0]} ${CARD0[1]} ${CARD0[0]} $((CARD0[1] - 300))" >>"$CLICKS"; sleep 0.25; shot 42d-flick-bounce; sleep 1.4
+    check "recent apps: flicking a card up sends it into the bin" "[ \$(pgrep -c -x foot) -eq \$((before - 3)) ]"
+    BIN=($(grep -o 'overview bin at [0-9]*,[0-9]* [0-9]*x[0-9]*' "$OUT/gosaab-wm-chrome.log" | tail -1 | \
+      sed 's/overview bin at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\)/\1 \2 \3 \4/'))
+    echo "bin: ${BIN[*]:-none}"
+    click $((BIN[0] + BIN[2] / 2)) $((BIN[1] + 40)); sleep 0.3; shot 42e-clear-all; sleep 1.8; shot 42f-cleared
+    check "recent apps: the bin clears all" "[ \$(pgrep -c -x foot) -eq 0 ] && grep -q 'overview: clear all' \"$OUT/gosaab-wm-chrome.log\""
+  else
+    echo "FAIL: no cards logged"; fail=1
+  fi
+  foot -W 70x18 -T "Swipe me" -e sh -c 'sleep 300' & sleep 1.5
+  echo "swipe 960 1078 960 420" >>"$CLICKS"; sleep 0.4; shot 42g-swipe-close; sleep 1.3
+  check "one finger up from the bottom, high enough: the app goes into the Trash" "[ \$(pgrep -c -x foot) -eq 0 ] && grep -q 'swipe up: closing' \"$OUT/gosaab-wm-chrome.log\""
+  echo "swipe 700 300 700 600" >>"$CLICKS"; sleep 0.6
+  check "swipe down on the desktop opens Control Centre" "grep -q 'desktop swipe down: Control Centre' \"$OUT/gosaab-wm-chrome.log\""
   # Several screens: wlr-randr sees the display and can change its resolution
   if command -v wlr-randr >/dev/null; then
     wlr-randr >"$OUT/wlr-randr.txt" 2>&1
@@ -434,6 +485,11 @@ print("dock magnify change", round(c, 3))
 print(("PASS: " if c > 0.02 else "FAIL: ") + "Dock icons grow under the pointer")
 sys.exit(0 if c > 0.02 else 1)
 EOFM
+  # the Trash: the Dock tells the window manager where it is; its lid opens (red) when something goes in
+  check "the Dock tells the window manager where the Trash is" "[ -s \"$XDG_RUNTIME_DIR/gosaab-trash\" ]"
+  echo "trash spot: $(cat "$XDG_RUNTIME_DIR/gosaab-trash" 2>/dev/null)"
+  qs -p "$SHELLDIR" ipc call shell trashGulp 1500; sleep 0.4; shot 21c-trash-lid-open
+  echo x > /tmp/delete-me.txt; gio trash /tmp/delete-me.txt 2>/dev/null; sleep 0.3; shot 21d-file-into-trash; sleep 1.5
   notify-send -a "Firefox" -i firefox -h int:value:42 "Downloading Gill(OS).iso" "1.2 GB of 2.9 GB — 3 min left"
   sleep 0.15; shot 22a-banner-sliding
   sleep 1.5; shot 22-notification

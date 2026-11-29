@@ -78,6 +78,8 @@ Singleton {
     // running hidden (the window manager shows it when a text box is tapped): SIGRTMIN toggles it.
     // height of the on-screen keyboard while it shows (0 = hidden); set by the window manager
     property int oskHeight: 0
+    // the window manager is pouring a window into the Dock's Trash: its lid opens for `ms`
+    signal trashGulp(int ms)
     function hideKeyboard() {
         oskHeight = 0
         run("pkill --signal USR1 -x wvkbd-mobintl")
