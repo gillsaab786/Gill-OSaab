@@ -368,7 +368,8 @@ struct gs_toplevel {
 	struct wlr_scene_rect *ov_x;  /* the close button's circle (turns red when tapped) */
 	double vis_x, vis_y, vis_s; /* where and how big the window is drawn right now */
 	bool binned;                /* went into the bin; waiting for the app to close */
-	bool genie_hidden;          /* opening/restoring: hidden while its genie pours out of the Dock */
+	bool genie_hidden;
+	bool fs_by_app;             /* the app asked for full screen itself (it handles Escape then) */          /* opening/restoring: hidden while its genie pours out of the Dock */
 	struct wlr_box genie_from;  /* opening: the icon it pours out of, once the app has drawn */
 	bool genie_open_pending;
 	double genie_pending_at;
@@ -2014,6 +2015,7 @@ static void set_fullscreen(struct gs_toplevel *t, bool fullscreen) {
 		return;
 	}
 	t->reveal = false;
+	t->fs_by_app = false;
 	if (t->server->cursor_mode != CURSOR_MOVE) {
 		begin_glide(t); /* grows to fill the screen (and back) instead of jumping */
 	}
@@ -2966,6 +2968,7 @@ static void toplevel_request_fullscreen(struct wl_listener *listener, void *data
 	struct gs_toplevel *t = wl_container_of(listener, t, request_fullscreen);
 	if (t->xdg_toplevel->base->initialized) {
 		set_fullscreen(t, t->xdg_toplevel->requested.fullscreen);
+		t->fs_by_app = t->fullscreen;
 		wlr_xdg_surface_schedule_configure(t->xdg_toplevel->base);
 	}
 }
@@ -3938,6 +3941,13 @@ static bool handle_keybinding(struct gs_server *server, uint32_t mods, xkb_keysy
 	if (server->menu_t && sym == XKB_KEY_Escape) {
 		menu_close(server);
 		return true;
+	}
+	if (sym == XKB_KEY_Escape && !super) { /* Esc leaves full screen that Gill(OS) made (green button, tap) */
+		struct gs_toplevel *t = focused_toplevel(server);
+		if (t && t->fullscreen && !t->fs_by_app) {
+			set_fullscreen(t, false);
+			return true;
+		}
 	}
 	if (super && (mods & WLR_MODIFIER_CTRL) && sym == XKB_KEY_f) { /* full screen, like Ctrl+Cmd+F */
 		struct gs_toplevel *t = focused_toplevel(server);

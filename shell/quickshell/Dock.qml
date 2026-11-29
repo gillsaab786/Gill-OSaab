@@ -16,7 +16,7 @@ PanelWindow {
     // over the Dock (resizing it every frame made the Dock jump)
     implicitWidth: Math.min(modelData ? modelData.width : 1920,
                             Math.max(400, (restWidth + 16 + (Theme.dockMagnified - Theme.dockIcon) * 3) * fit + 160))
-    implicitHeight: Theme.dockMagnified + 36
+    implicitHeight: Theme.dockMagnified + 36 + (Theme.dockLabels ? 44 : 0) // room for names over magnified icons
     exclusiveZone: Theme.dockIcon + 22
     exclusionMode: ExclusionMode.Normal
     color: "transparent"
@@ -145,7 +145,16 @@ PanelWindow {
                 Item {
                     id: thumbSlot
                     required property var modelData
-                    width: Math.round(Theme.dockIcon * 1.35); height: Theme.dockIcon
+                    // magnifies with the icons beside it (the window manager draws the picture into it)
+                    property real restCentre: 0
+                    readonly property real centreNow: x + width / 2
+                    onCentreNowChanged: if (dock.magnify <= 0.001) restCentre = centreNow
+                    Component.onCompleted: restCentre = centreNow
+                    readonly property real reach: Theme.dockIcon * 2.4
+                    readonly property real dist: Math.abs(dock.mouseX - restCentre)
+                    readonly property real zoom: dock.magnify * (dist > reach ? 0 : Math.pow((Math.cos(dist / reach * Math.PI) + 1) / 2, 1.3))
+                    readonly property real grow: 1 + (Theme.dockMagnified / Theme.dockIcon - 1) * zoom
+                    width: Math.round(Theme.dockIcon * 1.35 * grow); height: Math.round(Theme.dockIcon * grow)
                     anchors.bottom: parent.bottom
                     property string last: ""
                     function publish() {
@@ -154,8 +163,9 @@ PanelWindow {
                         const key = r.x + "," + r.y + "," + r.width + "," + r.height
                         if (key !== last) { last = key; modelData.setRectangle(dock, r) }
                     }
-                    // follow the Dock as it magnifies or grows
-                    Timer { interval: 100; running: true; repeat: true; onTriggered: thumbSlot.publish() }
+                    // follow the Dock every frame while it magnifies (smooth), now and then otherwise
+                    FrameAnimation { running: dock.magnify > 0.001; onTriggered: thumbSlot.publish() }
+                    Timer { interval: 150; running: dock.magnify <= 0.001; repeat: true; onTriggered: thumbSlot.publish() }
                     MouseArea {
                         anchors.fill: parent
                         onClicked: { thumbSlot.modelData.activate(); ShellState.haptic("tick") }

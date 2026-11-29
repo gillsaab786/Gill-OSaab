@@ -3,18 +3,20 @@
  * on hover - like the title bars Gill(OS) draws for every other app. Installed by gosaab-session-start
  * into ~/.config/gtk-4.0/gtk.css while this marker line is there; edit it and it is left alone. */
 windowcontrols { border-spacing: 8px; }
+/* The circles are drawn as a centred gradient, not the button's own background: header bars stretch the
+ * buttons to their height, which made them ovals in Files on a GPD. */
 windowcontrols > button.close, windowcontrols > button.minimize, windowcontrols > button.maximize {
-  min-width: 14px; min-height: 14px; padding: 0; margin: 0 1px; border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); background-image: none;
+  min-width: 16px; min-height: 16px; padding: 0; margin: 0 1px; border-radius: 0;
+  box-shadow: none; background-color: transparent;
 }
 windowcontrols > button > image { -gtk-icon-size: 10px; opacity: 0; color: rgba(0, 0, 0, 0.6);
   padding: 0; margin: 0; background: none; box-shadow: none; }
 windowcontrols:hover > button > image { opacity: 1; }
-windowcontrols > button.close { background-color: #ff5f57; }
-windowcontrols > button.minimize { background-color: #febc2e; }
-windowcontrols > button.maximize { background-color: #28c840; }
-windowcontrols > button.close:active { background-color: #bf4942; }
-windowcontrols > button.minimize:active { background-color: #bf8e22; }
-windowcontrols > button.maximize:active { background-color: #1d9730; }
+windowcontrols > button.close { background-image: radial-gradient(circle closest-side, #ff5f57 0, #ff5f57 6.5px, rgba(0,0,0,0.14) 7px, transparent 7.6px); }
+windowcontrols > button.close:active { background-image: radial-gradient(circle closest-side, #bf4942 0, #bf4942 6.5px, rgba(0,0,0,0.14) 7px, transparent 7.6px); }
+windowcontrols > button.minimize { background-image: radial-gradient(circle closest-side, #febc2e 0, #febc2e 6.5px, rgba(0,0,0,0.14) 7px, transparent 7.6px); }
+windowcontrols > button.minimize:active { background-image: radial-gradient(circle closest-side, #bf8e22 0, #bf8e22 6.5px, rgba(0,0,0,0.14) 7px, transparent 7.6px); }
+windowcontrols > button.maximize { background-image: radial-gradient(circle closest-side, #28c840 0, #28c840 6.5px, rgba(0,0,0,0.14) 7px, transparent 7.6px); }
+windowcontrols > button.maximize:active { background-image: radial-gradient(circle closest-side, #1d9730 0, #1d9730 6.5px, rgba(0,0,0,0.14) 7px, transparent 7.6px); }
 window:backdrop windowcontrols > button.close, window:backdrop windowcontrols > button.minimize,
-window:backdrop windowcontrols > button.maximize { background-color: alpha(currentColor, 0.18); }
+window:backdrop windowcontrols > button.maximize { background-image: radial-gradient(circle closest-side, alpha(currentColor, 0.22) 0, alpha(currentColor, 0.22) 6.5px, transparent 7.2px); }
