@@ -820,6 +820,7 @@ static void apply_toplevel_visual(struct gs_toplevel *t, float scale, float alph
 static struct gs_slot ov_slot_now(struct gs_toplevel *t, double now);
 static void overview_set(struct gs_server *server, bool on, struct gs_toplevel *pick);
 static void ov_x_flush(struct gs_server *server);
+static void ov_hover(struct gs_server *server, double lx, double ly);
 static void ov_chrome_place(struct gs_toplevel *t, struct gs_slot s, double o);
 static double ov_bin_lid_at(struct gs_server *server, double now);
 static void ov_bin_draw(struct gs_server *server, double lid, double alpha);
@@ -1405,6 +1406,7 @@ static void ov_scroll_by(struct gs_server *server, double d) {
 		t->ov_from.cy -= moved; /* a glide in progress moves with the page */
 	}
 	ov_layout(server, false);
+	ov_hover(server, server->cursor->x, server->cursor->y);
 }
 
 static void ov_chrome_destroy(struct gs_toplevel *t) {
@@ -1648,6 +1650,25 @@ static void overview_set(struct gs_server *server, bool on, struct gs_toplevel *
 	schedule_frames(server);
 }
 
+/* The close button under the pointer turns red (like macOS's red button); the others go back to grey */
+static void ov_hover(struct gs_server *server, double lx, double ly) {
+	struct gs_toplevel *list[64];
+	int n = ov_cards(server, list);
+	double cw = server->ov_grid.card_w, ch = server->ov_grid.card_h;
+	(void)ch;
+	for (int i = 0; i < n; i++) {
+		if (list[i]->ov_x == NULL || list[i] == server->ov_x_pending) {
+			continue;
+		}
+		struct gs_slot s = list[i]->ov; /* where it is going: a card gliding up lights up as it arrives */
+		double x = s.cx - cw / 2, y = s.cy - ch / 2;
+		bool over = lx >= x + cw - 46 && lx <= x + cw - 4 && ly >= y + 4 && ly <= y + 46;
+		wlr_scene_rect_set_color(list[i]->ov_x, over ? (float[4]){ 1.0f, 0.23f, 0.19f, 1.0f } :
+			(float[4]){ 0.08f * 0.82f, 0.08f * 0.82f, 0.1f * 0.82f, 0.82f });
+	}
+	schedule_frames(server);
+}
+
 /* The card whose close button turned red goes into the bin; the cards after it move up a place */
 static void ov_x_flush(struct gs_server *server) {
 	struct gs_toplevel *t = server->ov_x_pending;
@@ -1658,6 +1679,9 @@ static void ov_x_flush(struct gs_server *server) {
 	bin_toplevel(t, 1, false, 0);
 	ov_layout(server, true);
 	ov_check_empty(server);
+	if (!server->pressing_touch) {
+		ov_hover(server, server->cursor->x, server->cursor->y); /* the next card's button is under it now */
+	}
 }
 
 /* A click or tap in Mission Control: a close button, the bin, a card (open it) or the space around */
@@ -4096,6 +4120,7 @@ static void process_cursor_motion(struct gs_server *server, uint32_t time) {
 	}
 	if (server->overview) {
 		hover_set(server, NULL, 0);
+		ov_hover(server, server->cursor->x, server->cursor->y); /* close buttons light up red under the pointer */
 		wlr_cursor_set_xcursor(server->cursor, server->cursor_mgr, "default");
 		wlr_seat_pointer_clear_focus(server->seat);
 		check_constraint(server, NULL);
