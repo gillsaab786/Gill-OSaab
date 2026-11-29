@@ -10,7 +10,9 @@ PanelWindow {
     property var modelData
     screen: modelData
     anchors.bottom: true
-    implicitWidth: Math.max(400, shelf.width + 160)
+    // as many apps as you like: past the screen's width the whole Dock shrinks to fit, like macOS
+    readonly property real fit: Math.min(1, ((modelData ? modelData.width : 1920) - 40) / Math.max(1, shelf.width))
+    implicitWidth: Math.min(modelData ? modelData.width : 1920, Math.max(400, shelf.width * fit + 160))
     implicitHeight: Theme.dockMagnified + 36
     exclusiveZone: Theme.dockIcon + 22
     exclusionMode: ExclusionMode.Normal
@@ -51,8 +53,10 @@ PanelWindow {
 
     Item { // where the Dock takes clicks: the shelf plus room for magnified icons
         id: hitArea
-        x: shelf.x; width: ShellState.oskHeight > 0 ? 0 : shelf.width // no clicks while it's away
-        y: shelf.y - (Theme.dockMagnified - Theme.dockIcon); height: shelf.height + (Theme.dockMagnified - Theme.dockIcon)
+        x: shelf.x + shelf.width * (1 - dock.fit) / 2
+        width: ShellState.oskHeight > 0 ? 0 : shelf.width * dock.fit // no clicks while it's away
+        y: shelf.y + shelf.height * (1 - dock.fit) - (Theme.dockMagnified - Theme.dockIcon) * dock.fit
+        height: (shelf.height + (Theme.dockMagnified - Theme.dockIcon)) * dock.fit
         z: 10
         // The pointer along the Dock drives the magnification. A HoverHandler sees the pointer even over
         // the icons' own mouse areas (a plain MouseArea under them only got moves now and then, so the
@@ -74,6 +78,8 @@ PanelWindow {
         height: Theme.dockIcon + 14
         radius: 28
         color: Theme.dock
+        scale: dock.fit
+        transformOrigin: Item.Bottom
         GlassRim { radius: 28 }
         // rises in on arrival; slides away while the on-screen keyboard is up (it covered the keys)
         transform: Translate { y: (1 - ShellState.intro) * (Theme.dockIcon + 40) + dock.oskAway }
@@ -153,7 +159,65 @@ PanelWindow {
         folder: "file://" + dock.home + "/.local/share/Trash/files"
         showHidden: true
         showDotAndDotDot: false
+        property int seen: -1
+        onCountChanged: {
+            // something was deleted (from Files, a drop on the Trash, anywhere): a page pours into the bin
+            if (seen >= 0 && count > seen && status === FolderListModel.Ready) dock.fileIntoTrash()
+            seen = count
+        }
+        onStatusChanged: if (status === FolderListModel.Ready && seen < 0) seen = count
     }
+
+    // Tell the window manager where the Trash is (layout coordinates, centre and size), so closed
+    // windows pour into it genie-style. The Dock is centred at the bottom of its screen.
+    function publishTrash() {
+        if (!dock.screen) return
+        const p = trashItem.mapToItem(null, trashItem.width / 2, trashItem.height / 2)
+        const ox = dock.screen.x + (dock.screen.width - dock.width) / 2, oy = dock.screen.y + dock.screen.height - dock.height
+        ShellState.run("printf '%d %d %d' " + Math.round(ox + p.x) + " " + Math.round(oy + p.y) + " " +
+                       Math.round(Theme.dockIcon * dock.fit) + " > \"$XDG_RUNTIME_DIR/gosaab-trash\"")
+    }
+    Timer { id: trashSpot; interval: 400; onTriggered: dock.publishTrash() }
+    onWidthChanged: trashSpot.restart()
+    onFitChanged: trashSpot.restart()
+    Connections { target: shelf; function onWidthChanged() { trashSpot.restart() } }
+    Component.onCompleted: trashSpot.restart()
+    // A window is pouring into the Trash (the window manager says so): open the lid for it
+    Connections {
+        target: ShellState
+        function onTrashGulp(ms) { trashItem.gulp(ms) }
+    }
+
+    // a deleted file: a little page drops into the bin, squeezing in genie-style
+    function fileIntoTrash() {
+        const p = trashItem.mapToItem(page.parent, trashItem.width / 2, trashItem.height * 0.3)
+        page.x = p.x - page.width / 2
+        page.targetY = p.y - page.height * 0.2
+        trashItem.gulp(620)
+        pour.restart()
+    }
+    Rectangle {
+        id: page
+        property real targetY: 0
+        property real t: 0 // 0 above the bin .. 1 inside it
+        width: 30 * dock.fit; height: 38 * dock.fit; radius: 4
+        color: "white"
+        border.color: Qt.rgba(0.6, 0.65, 0.75, 0.6)
+        visible: t > 0 && t < 1
+        z: 20
+        y: targetY - (1 - t) * 64 * dock.fit
+        opacity: t < 0.85 ? 1 : (1 - t) / 0.15
+        transform: Scale { // genie: narrows first, then squeezes down into the mouth
+            origin.x: page.width / 2; origin.y: page.height
+            xScale: 1 - 0.75 * Math.min(1, page.t * 1.6)
+            yScale: 1 - 0.85 * Math.max(0, (page.t - 0.35) / 0.65)
+        }
+        Column {
+            anchors.centerIn: parent; spacing: 4 * dock.fit
+            Repeater { model: 4; Rectangle { width: page.width * 0.6; height: 2; radius: 1; color: Qt.rgba(0.55, 0.6, 0.7, 0.6) } }
+        }
+    }
+    NumberAnimation { id: pour; target: page; property: "t"; from: 0.001; to: 1; duration: 560; easing.type: Easing.InQuad }
     FolderListModel {
         id: downloads
         folder: "file://" + dock.home + "/Downloads"

@@ -113,6 +113,9 @@
 #define DOUBLE_CLICK_MS 400
 #define MINIMIZE_MS 380.0
 #define OVERVIEW_MS 340.0
+#define GENIE_MS 640.0  /* into the bin */
+#define BOUNCE_MS 230.0 /* the hop before it, when flicked away */
+#define OV_BIN_W 84     /* Mission Control's bin */
 #define WORKSPACE_MS 360.0
 #define GEO_MS 380.0      /* zoom / split screen / restore glide */
 #define LAUNCH_MS 420.0   /* app opens out of its icon */
@@ -812,6 +815,7 @@ static void apply_toplevel_visual(struct gs_toplevel *t, float scale, float alph
 }
 
 static struct gs_slot ov_slot_now(struct gs_toplevel *t, double now);
+static void overview_set(struct gs_server *server, bool on, struct gs_toplevel *pick);
 static void ov_chrome_place(struct gs_toplevel *t, struct gs_slot s, double o);
 static double ov_bin_lid_at(struct gs_server *server, double now);
 static void ov_bin_draw(struct gs_server *server, double lid, double alpha);
@@ -1415,7 +1419,7 @@ static void ov_chrome_create(struct gs_toplevel *t) {
 	t->ov_fg = wlr_scene_tree_create(server->layers.closing);
 	struct wlr_scene_rect *x = wlr_scene_rect_create(t->ov_fg, 30, 30, (float[4]){ 0.08f * 0.82f, 0.08f * 0.82f, 0.1f * 0.82f, 0.82f });
 	wlr_scene_rect_set_corner_radii(x, corner_radii_all(15));
-	wlr_scene_node_set_position(&x->node, 10, 10);
+	wlr_scene_node_set_position(&x->node, cw - 40, 10); /* top right of the card */
 	static const float white[4] = { 1, 1, 1, 1 };
 	struct wlr_buffer *g = gs_glyph_render(0, 22, 2.0f, white);
 	if (g) {
@@ -1423,19 +1427,31 @@ static void ov_chrome_create(struct gs_toplevel *t) {
 		wlr_buffer_drop(g);
 		if (gb) {
 			wlr_scene_buffer_set_dest_size(gb, 22, 22);
-			wlr_scene_node_set_position(&gb->node, 14, 14);
+			wlr_scene_node_set_position(&gb->node, cw - 36, 14);
 		}
 	}
 	const char *title = t->xdg_toplevel->title && *t->xdg_toplevel->title ? t->xdg_toplevel->title :
 		(t->xdg_toplevel->app_id ? t->xdg_toplevel->app_id : "App");
+	/* above the card, top left: the app's icon and its window's name (like iOS's app switcher) */
+	int icon = 0;
+	struct wlr_buffer *ib = gs_app_icon_render(t->xdg_toplevel->app_id, 28, 2.0f);
+	if (ib) {
+		struct wlr_scene_buffer *i = wlr_scene_buffer_create(t->ov_fg, ib);
+		wlr_buffer_drop(ib);
+		if (i) {
+			wlr_scene_buffer_set_dest_size(i, 28, 28);
+			wlr_scene_node_set_position(&i->node, 2, -GS_CARD_LABEL + 4);
+			icon = 36;
+		}
+	}
 	int lw = 0, lh = 0;
-	struct wlr_buffer *lb = gs_text_render(title, "Inter Medium 12", white, cw - 20, 2.0f, &lw, &lh);
+	struct wlr_buffer *lb = gs_text_render(title, "Inter Semi-Bold 12", white, cw - icon - 50, 2.0f, &lw, &lh);
 	if (lb) {
 		struct wlr_scene_buffer *l = wlr_scene_buffer_create(t->ov_fg, lb);
 		wlr_buffer_drop(lb);
 		if (l) {
 			wlr_scene_buffer_set_dest_size(l, lw, lh);
-			wlr_scene_node_set_position(&l->node, (cw - lw) / 2, ch + 10);
+			wlr_scene_node_set_position(&l->node, icon + 2, -GS_CARD_LABEL + 4 + (28 - lh) / 2);
 		}
 	}
 }
@@ -1626,7 +1642,7 @@ static void ov_press(struct gs_server *server, double lx, double ly) {
 	for (int i = 0; i < n; i++) {
 		struct gs_slot s = ov_slot_now(list[i], now);
 		double x = s.cx - cw / 2, y = s.cy - ch / 2;
-		if (lx >= x && lx <= x + 52 && ly >= y && ly <= y + 52) { /* the close button (with room for a finger) */
+		if (lx >= x + cw - 52 && lx <= x + cw && ly >= y && ly <= y + 52) { /* the close button (room for a finger) */
 			wlr_log(WLR_INFO, "overview: close %s", list[i]->xdg_toplevel->app_id ? list[i]->xdg_toplevel->app_id : "?");
 			bin_toplevel(list[i], 1, false, 0);
 			ov_layout(server, true);
@@ -1641,7 +1657,7 @@ static void ov_press(struct gs_server *server, double lx, double ly) {
 	}
 	for (int i = 0; i < n; i++) {
 		struct gs_slot s = ov_slot_now(list[i], now);
-		if (lx >= s.cx - cw / 2 && lx <= s.cx + cw / 2 && ly >= s.cy - ch / 2 && ly <= s.cy + ch / 2 + GS_CARD_LABEL) {
+		if (lx >= s.cx - cw / 2 && lx <= s.cx + cw / 2 && ly >= s.cy - ch / 2 - GS_CARD_LABEL && ly <= s.cy + ch / 2) {
 			overview_set(server, false, list[i]);
 			return;
 		}
@@ -2239,9 +2255,6 @@ static void start_close_animation(struct gs_toplevel *t) {
 
 /* ------------------------------------------------------------------ into the bin (genie) */
 
-#define GENIE_MS 640.0
-#define BOUNCE_MS 230.0
-#define OV_BIN_W 84
 
 static void ov_chrome_destroy(struct gs_toplevel *t);
 static void ov_layout(struct gs_server *server, bool animate);
@@ -4454,11 +4467,12 @@ static void back_visual(struct gs_server *server, int side, double y, double pul
 
 static void send_back(struct gs_server *server) {
 	struct wlr_keyboard *kb = wlr_seat_get_keyboard(server->seat);
+	wlr_log(WLR_INFO, "back gesture: Back key sent to the focused app%s",
+		kb && server->seat->keyboard_state.focused_surface ? "" : " (none has the keyboard)");
 	if (kb == NULL || server->seat->keyboard_state.focused_surface == NULL) {
 		return;
 	}
 	uint32_t t = (uint32_t)now_ms();
-	wlr_log(WLR_INFO, "back gesture: Back key sent to the focused app");
 	wlr_seat_keyboard_notify_key(server->seat, t, KEY_BACK, WL_KEYBOARD_KEY_STATE_PRESSED);
 	wlr_seat_keyboard_notify_key(server->seat, t + 1, KEY_BACK, WL_KEYBOARD_KEY_STATE_RELEASED);
 	shell_ipc("shell haptic tick");

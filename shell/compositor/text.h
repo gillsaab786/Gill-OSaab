@@ -15,4 +15,7 @@ struct wlr_buffer *gs_glyph_render(int kind, int size, float scale, const float 
  * lid 0 = shut .. 1 = open; red 0..1 tints it while something goes in. Owned by caller. */
 struct wlr_buffer *gs_bin_render(int size, float scale, double lid, double red);
 
+/* An app's own icon (from its .desktop file and the icon themes), size logical px square; NULL if none */
+struct wlr_buffer *gs_app_icon_render(const char *app_id, int size, float scale);
+
 #endif

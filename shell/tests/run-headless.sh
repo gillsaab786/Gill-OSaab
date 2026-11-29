@@ -356,6 +356,7 @@ EOF9b
   # go far enough sends the app "Back"
   echo "swipehold 2 540 150 540" >>"$CLICKS"; sleep 0.8; shot 37g-back-gesture
   echo "lift" >>"$CLICKS"; sleep 0.8
+  echo touchreset >>"$CLICKS"; sleep 0.8 # Mac-size buttons again for the mouse tests below
   python3 - "$OUT" <<'EOFB' || fail=1
 import sys
 from PIL import Image
@@ -404,7 +405,7 @@ EOFB
     sed 's/.* at \([0-9]*\),\([0-9]*\) (card \([0-9]*\)x\([0-9]*\)/\1 \2 \3 \4/'))
   echo "first card: ${CARD0[*]:-none}"
   if [ ${#CARD0[@]} -eq 4 ]; then
-    xx=$((CARD0[0] - CARD0[2] / 2 + 25)); xy=$((CARD0[1] - CARD0[3] / 2 + 25))
+    xx=$((CARD0[0] + CARD0[2] / 2 - 25)); xy=$((CARD0[1] - CARD0[3] / 2 + 25))
     before=$(pgrep -c -x foot)
     click $xx $xy; sleep 0.3; shot 42b-genie-into-bin
     sleep 1.0; shot 42c-next-card-in-place
@@ -484,6 +485,11 @@ print("dock magnify change", round(c, 3))
 print(("PASS: " if c > 0.02 else "FAIL: ") + "Dock icons grow under the pointer")
 sys.exit(0 if c > 0.02 else 1)
 EOFM
+  # the Trash: the Dock tells the window manager where it is; its lid opens (red) when something goes in
+  check "the Dock tells the window manager where the Trash is" "[ -s \"$XDG_RUNTIME_DIR/gosaab-trash\" ]"
+  echo "trash spot: $(cat "$XDG_RUNTIME_DIR/gosaab-trash" 2>/dev/null)"
+  qs -p "$SHELLDIR" ipc call shell trashGulp 1500; sleep 0.4; shot 21c-trash-lid-open
+  echo x > /tmp/delete-me.txt; gio trash /tmp/delete-me.txt 2>/dev/null; sleep 0.3; shot 21d-file-into-trash; sleep 1.5
   notify-send -a "Firefox" -i firefox -h int:value:42 "Downloading Gill(OS).iso" "1.2 GB of 2.9 GB — 3 min left"
   sleep 0.15; shot 22a-banner-sliding
   sleep 1.5; shot 22-notification

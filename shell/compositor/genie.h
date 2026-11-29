@@ -7,6 +7,10 @@
 #include <math.h>
 #include <stdbool.h>
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 struct gs_genie {
 	int axis;          /* 0: pours down (main = y), 1: pours right (main = x) */
 	double m0, M;      /* the window along the main axis: start and length */

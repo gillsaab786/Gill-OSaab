@@ -73,7 +73,7 @@ static inline double gs_cards_layout(int n, const int *w, const int *h, int ax, 
 	for (int i = 0; i < n; i++) {
 		int r = i / g.cols, c = i % g.cols;
 		out[i].cx = ax + c * (g.card_w + GS_CARD_GAP) + g.card_w / 2.0;
-		out[i].cy = ay + r * g.pitch + g.card_h / 2.0 - scroll;
+		out[i].cy = ay + r * g.pitch + GS_CARD_LABEL + g.card_h / 2.0 - scroll; /* name above the card */
 		double s = fmin(g.card_w / (w[i] > 0 ? w[i] : 1), g.card_h / (h[i] > 0 ? h[i] : 1));
 		out[i].scale = fmin(1.0, s);
 	}

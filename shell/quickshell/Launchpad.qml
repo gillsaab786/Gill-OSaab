@@ -4,7 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 
-// Launchpad: every app in a paged grid over frosted glass (Super+G, or the Dock).
+// Launchpad: every app in one grid that scrolls up and down, over frosted glass (Super+G, or the Dock).
 PanelWindow {
     id: pad
     visible: ShellState.launchpad || stage.opacity > 0.01
@@ -36,10 +36,9 @@ PanelWindow {
     onQueryChanged: { page = 0; selected = query === "" ? -1 : 0 }
     function moveSelection(dx, dy) {
         if (apps.length === 0) return
-        let i = selected < 0 ? page * perPage : selected + dx + dy * columns
+        let i = selected < 0 ? 0 : selected + dx + dy * columns
         i = Math.max(0, Math.min(apps.length - 1, i))
         selected = i
-        page = Math.floor(i / perPage)
     }
 
     function open(e, from) {
@@ -50,7 +49,7 @@ PanelWindow {
 
     Connections {
         target: ShellState
-        function onLaunchpadChanged() { if (ShellState.launchpad) { search.text = ""; pad.page = 0; pad.showHidden = false; pad.show3d = ShellState.glassesConnected && ShellState.stereo; search.forceActiveFocus() } }
+        function onLaunchpadChanged() { if (ShellState.launchpad) { search.text = ""; pad.page = 0; grid.positionViewAtBeginning(); pad.showHidden = false; pad.show3d = ShellState.glassesConnected && ShellState.stereo; search.forceActiveFocus() } }
     }
 
     Rectangle {
@@ -60,12 +59,12 @@ PanelWindow {
         opacity: ShellState.launchpad ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
 
-        MouseArea { // click empty space to close; scroll to turn pages
+        MouseArea { // click empty space to close; scrolling beside the grid scrolls it too
             anchors.fill: parent
             onClicked: ShellState.launchpad = false
             onWheel: w => {
-                if (w.angleDelta.y < 0 || w.angleDelta.x < 0) pad.page = Math.min(pad.page + 1, pad.pages - 1)
-                else pad.page = Math.max(pad.page - 1, 0)
+                const dy = w.pixelDelta.y !== 0 ? w.pixelDelta.y : w.angleDelta.y / 120 * 90
+                grid.contentY = Math.max(grid.originY, Math.min(grid.originY + grid.contentHeight - grid.height, grid.contentY - dy))
             }
         }
 
@@ -130,90 +129,83 @@ PanelWindow {
             scale: ShellState.launchpad ? 1 : 1.08
             Behavior on scale { NumberAnimation { duration: Theme.normal + 60; easing.type: Easing.OutCubic } }
 
-            Row {
-                id: strip
-                x: -pad.page * viewport.width
-                Behavior on x { SpringAnimation { spring: 3.0; damping: 0.36; epsilon: 0.5 } }
-                Repeater {
-                    model: pad.pages
-                    Item {
-                        id: pageItem
-                        required property int index
-                        width: viewport.width; height: viewport.height
-                        Grid {
-                            anchors.centerIn: parent
-                            columns: pad.columns
-                            readonly property real cellW: Math.min(150, (viewport.width - 200) / pad.columns)
-                            readonly property real cellH: Math.min(150, viewport.height / pad.rows)
-                            Repeater {
-                                model: pad.apps.slice(pageItem.index * pad.perPage, (pageItem.index + 1) * pad.perPage)
-                                Item {
-                                    id: cell
-                                    required property var modelData
-                                    required property int index
-                                    width: parent.cellW; height: parent.cellH
-                                    opacity: pad.showHidden ? 0.75 : 1
-                                    Rectangle { // controller / keyboard highlight: glass pill around the app
-                                        anchors.fill: parent; anchors.margins: 6; radius: 26
-                                        color: Qt.rgba(1, 1, 1, 0.16)
-                                        visible: pad.selected === pageItem.index * pad.perPage + parent.index
-                                        GlassRim { radius: 26 }
-                                    }
-                                    Column {
-                                        anchors.centerIn: parent
-                                        spacing: 8
-                                        IconTile {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            width: 72; height: 72
-                                            source: Theme.icon(modelData.icon, "application-x-executable"); label: Theme.displayName(modelData)
-                                            // grows clearly under the pointer (it was a barely-visible 6%)
-                                            scale: appMouse.pressed ? 0.9 : appMouse.containsMouse ? 1.24 : 1
-                                            z: appMouse.containsMouse ? 1 : 0
-                                            Behavior on scale { SpringAnimation { spring: 4.5; damping: 0.32; epsilon: 0.002 } }
-                                        }
-                                        Text {
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            width: Math.min(implicitWidth, parent.parent.width - 12)
-                                            text: Theme.displayName(modelData); color: "white"; elide: Text.ElideRight
-                                            horizontalAlignment: Text.AlignHCenter
-                                            font { family: Theme.font; pixelSize: 13 }
-                                            style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.35)
-                                        }
-                                    }
-                                    MouseArea {
-                                        id: appMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        // right-click or hold (touch): Hide / App Info / Keep in Dock
-                                        onPressAndHold: ShellState.openAppMenu(cell.modelData, cell, "launchpad")
-                                        onClicked: m => {
-                                            if (m.button === Qt.RightButton) ShellState.openAppMenu(cell.modelData, cell, "launchpad")
-                                            else pad.open(cell.modelData, cell)
-                                        }
-                                    }
-                                }
-                            }
+            // one continuous grid that scrolls up and down (flick with a finger, wheel or two fingers)
+            GridView {
+                id: grid
+                readonly property real cellW: Math.min(150, (viewport.width - 200) / pad.columns)
+                readonly property real cellH: Math.min(150, viewport.height / pad.rows)
+                width: cellW * pad.columns
+                anchors { top: parent.top; bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
+                cellWidth: cellW; cellHeight: cellH
+                model: pad.apps
+                boundsBehavior: Flickable.DragAndOvershootBounds
+                flickDeceleration: 2600
+                maximumFlickVelocity: 5200
+                cacheBuffer: 600
+                currentIndex: pad.selected
+                onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, GridView.Contain)
+                delegate: Item {
+                    id: cell
+                    required property var modelData
+                    required property int index
+                    width: grid.cellW; height: grid.cellH
+                    opacity: pad.showHidden ? 0.75 : 1
+                    z: appMouse.containsMouse ? 1 : 0
+                    Rectangle { // controller / keyboard highlight: glass pill around the app
+                        anchors.fill: parent; anchors.margins: 6; radius: 26
+                        color: Qt.rgba(1, 1, 1, 0.16)
+                        visible: pad.selected === cell.index
+                        GlassRim { radius: 26 }
+                    }
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 8
+                        IconTile {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 72; height: 72
+                            source: Theme.icon(cell.modelData.icon, "application-x-executable"); label: Theme.displayName(cell.modelData)
+                            // grows clearly under the pointer (it was a barely-visible 6%)
+                            scale: appMouse.pressed ? 0.9 : appMouse.containsMouse ? 1.24 : 1
+                            Behavior on scale { SpringAnimation { spring: 4.5; damping: 0.32; epsilon: 0.002 } }
+                        }
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: Math.min(implicitWidth, cell.width - 12)
+                            text: Theme.displayName(cell.modelData); color: "white"; elide: Text.ElideRight
+                            horizontalAlignment: Text.AlignHCenter
+                            font { family: Theme.font; pixelSize: 13 }
+                            style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.35)
+                        }
+                    }
+                    MouseArea {
+                        id: appMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        // right-click or hold (touch): Hide / App Info / Keep in Dock
+                        onPressAndHold: ShellState.openAppMenu(cell.modelData, cell, "launchpad")
+                        onClicked: m => {
+                            if (m.button === Qt.RightButton) ShellState.openAppMenu(cell.modelData, cell, "launchpad")
+                            else pad.open(cell.modelData, cell)
                         }
                     }
                 }
             }
+            Rectangle { // scroll position, while there is more than a screenful
+                visible: grid.contentHeight > grid.height + 2
+                anchors.right: grid.right; anchors.rightMargin: -24
+                width: 4; radius: 2; color: Qt.rgba(1, 1, 1, 0.45)
+                height: Math.max(30, grid.height * grid.height / Math.max(1, grid.contentHeight))
+                y: (grid.height - height) * Math.max(0, Math.min(1, grid.contentY / Math.max(1, grid.contentHeight - grid.height)))
+                opacity: grid.moving ? 1 : 0.35
+                Behavior on opacity { NumberAnimation { duration: Theme.normal } }
+            }
         }
 
-        Row { // page dots
+        Item { // where the page dots were: the grid ends above the Dock
             id: dots
-            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 120 }
-            spacing: 10
-            visible: pad.pages > 1
-            Repeater {
-                model: pad.pages
-                Rectangle {
-                    required property int index
-                    width: 8; height: 8; radius: 4
-                    color: "white"; opacity: index === pad.page ? 0.95 : 0.35
-                    MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: pad.page = index }
-                }
-            }
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 110 }
+            width: 1; height: 1
         }
     }
 

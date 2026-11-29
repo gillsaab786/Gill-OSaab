@@ -2846,8 +2846,8 @@ class Settings(QMainWindow):
             sw.set_quiet(self.backend.input_setting(key))
             sw.toggled.connect(lambda on, k=key: self.backend.set_input_setting(k, on))
             rows.append(Row(title, sub, sw))
-        p.section("Touchpad", rows, "Pinch to zoom works in apps. Three fingers: swipe sideways to change "
-                  "space, up for Mission Control.")
+        p.section("Touchpad", rows, "Pinch to zoom works in apps. Two fingers up over the desktop or Dock: "
+                  "recent apps; down: Control Centre.")
         # touch screen: window buttons grow for fingers after a touch, then go back to Mac size
         cur = self.backend.input_value("touch_buttons", "10")
         self.touch_buttons = segmented([("5", "5 min"), ("10", "10 min"), ("20", "20 min"), ("30", "30 min"),
@@ -2856,9 +2856,10 @@ class Settings(QMainWindow):
         p.section("Touch screen", [Row("Big window buttons after a touch", "When you touch the screen, window "
                                        "buttons grow so fingers hit them easily, then shrink back to Mac size.",
                                        self.touch_buttons)],
-                  "Swipe up from the bottom edge for Mission Control, down from the top left for notifications, "
-                  "down from the top right for Control Centre. Three fingers: sideways to switch apps. The keyboard "
-                  "pops up when you tap a text box.")
+                  "Swipe up from the bottom edge for recent apps; keep going up and let go to close the app (it "
+                  "goes into the bin). In recent apps, flick a card up to close it. Swipe down on the desktop or "
+                  "from the top right for Control Centre, from the top left for notifications; from the left or "
+                  "right edge to go back. The keyboard pops up when you tap a text box.")
         # on-screen keyboard: when it pops up by itself
         cur = self.backend.input_value("osk", "auto")
         self.osk_mode = segmented([("auto", "Automatic"), ("always", "Always"), ("off", "Off")],
