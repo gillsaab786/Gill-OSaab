@@ -319,7 +319,7 @@ EOF9
   echo "ws 1" >>"$CLICKS"; sleep 1.0; shot 37m-before-pick
   F=($(lights 37m-before-pick))
   echo overview >>"$CLICKS"; sleep 1.2; shot 32b-mission-control-again
-  P1=($(grep -o 'overview card 1: [^ ]* at [0-9]*,[0-9]*' "$OUT/gosaab-wm.log" | tail -1 | sed 's/.* at \([0-9]*\),\([0-9]*\)/\1 \2/'))
+  P1=($(grep -o 'overview card 1: [^ ]* at [0-9]*,[0-9]*' "$OUT/gosaab-wm-chrome.log" | tail -1 | sed 's/.* at \([0-9]*\),\([0-9]*\)/\1 \2/'))
   echo "second card at: ${P1[*]:-none}"
   click ${P1[0]:-960} ${P1[1]:-290}; sleep 1.2; shot 32c-picked-window-1   # the app used before the front one
   G=($(lights 32c-picked-window-1)); echo "front window before: ${F[*]:-none}, after picking: ${G[*]:-none}"
@@ -367,7 +367,7 @@ print("back bulge blue pixels", blue)
 print(("PASS: " if blue > 20 else "FAIL: ") + "pulling from the edge shows the back bulge (blue: far enough)")
 sys.exit(0 if blue > 20 else 1)
 EOFB
-  check "letting go sends Back to the app" "grep -q 'back gesture: Back key sent' \"$OUT/gosaab-wm.log\""
+  check "letting go sends Back to the app" "grep -q 'back gesture: Back key sent' \"$OUT/gosaab-wm-chrome.log\""
   # Split screen: drag the front window's title bar to the left edge -> left half
   shot 38-before-snap
   S=($(lights 38-before-snap)); echo "front window lights: ${S[*]:-none}"
@@ -401,7 +401,7 @@ EOFB
   for n in 1 2 3 4 5; do foot -W 70x18 -T "Card $n" -e sh -c 'sleep 300' & sleep 0.5; done
   sleep 1.2
   echo overview >>"$CLICKS"; sleep 1.2; shot 42-recent-cards
-  CARD0=($(grep -o 'overview card 0: [^ ]* at [0-9]*,[0-9]* (card [0-9]*x[0-9]*' "$OUT/gosaab-wm.log" | tail -1 | \
+  CARD0=($(grep -o 'overview card 0: [^ ]* at [0-9]*,[0-9]* (card [0-9]*x[0-9]*' "$OUT/gosaab-wm-chrome.log" | tail -1 | \
     sed 's/.* at \([0-9]*\),\([0-9]*\) (card \([0-9]*\)x\([0-9]*\)/\1 \2 \3 \4/'))
   echo "first card: ${CARD0[*]:-none}"
   if [ ${#CARD0[@]} -eq 4 ]; then
@@ -413,19 +413,19 @@ EOFB
     check "recent apps: the close button sends the app into the bin and the next card takes its place" "[ \$(pgrep -c -x foot) -eq \$((before - 2)) ]"
     echo "swipe ${CARD0[0]} ${CARD0[1]} ${CARD0[0]} $((CARD0[1] - 300))" >>"$CLICKS"; sleep 0.25; shot 42d-flick-bounce; sleep 1.4
     check "recent apps: flicking a card up sends it into the bin" "[ \$(pgrep -c -x foot) -eq \$((before - 3)) ]"
-    BIN=($(grep -o 'overview bin at [0-9]*,[0-9]* [0-9]*x[0-9]*' "$OUT/gosaab-wm.log" | tail -1 | \
+    BIN=($(grep -o 'overview bin at [0-9]*,[0-9]* [0-9]*x[0-9]*' "$OUT/gosaab-wm-chrome.log" | tail -1 | \
       sed 's/overview bin at \([0-9]*\),\([0-9]*\) \([0-9]*\)x\([0-9]*\)/\1 \2 \3 \4/'))
     echo "bin: ${BIN[*]:-none}"
     click $((BIN[0] + BIN[2] / 2)) $((BIN[1] + 40)); sleep 0.3; shot 42e-clear-all; sleep 1.8; shot 42f-cleared
-    check "recent apps: the bin clears all" "[ \$(pgrep -c -x foot) -eq 0 ] && grep -q 'overview: clear all' \"$OUT/gosaab-wm.log\""
+    check "recent apps: the bin clears all" "[ \$(pgrep -c -x foot) -eq 0 ] && grep -q 'overview: clear all' \"$OUT/gosaab-wm-chrome.log\""
   else
     echo "FAIL: no cards logged"; fail=1
   fi
   foot -W 70x18 -T "Swipe me" -e sh -c 'sleep 300' & sleep 1.5
   echo "swipe 960 1078 960 420" >>"$CLICKS"; sleep 0.4; shot 42g-swipe-close; sleep 1.3
-  check "one finger up from the bottom, high enough: the app goes into the Trash" "[ \$(pgrep -c -x foot) -eq 0 ] && grep -q 'swipe up: closing' \"$OUT/gosaab-wm.log\""
+  check "one finger up from the bottom, high enough: the app goes into the Trash" "[ \$(pgrep -c -x foot) -eq 0 ] && grep -q 'swipe up: closing' \"$OUT/gosaab-wm-chrome.log\""
   echo "swipe 700 300 700 600" >>"$CLICKS"; sleep 0.6
-  check "swipe down on the desktop opens Control Centre" "grep -q 'desktop swipe down: Control Centre' \"$OUT/gosaab-wm.log\""
+  check "swipe down on the desktop opens Control Centre" "grep -q 'desktop swipe down: Control Centre' \"$OUT/gosaab-wm-chrome.log\""
   # Several screens: wlr-randr sees the display and can change its resolution
   if command -v wlr-randr >/dev/null; then
     wlr-randr >"$OUT/wlr-randr.txt" 2>&1
