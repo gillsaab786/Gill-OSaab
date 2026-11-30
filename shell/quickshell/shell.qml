@@ -38,6 +38,7 @@ ShellRoot {
     SystemMenu {}
     ControlCenter {}
     Activity {}
+    Loader { source: "AuthDialog.qml" } // password prompts (falls back to the classic agent)
     Notifications {}
     Spotlight {}
     Launchpad {}

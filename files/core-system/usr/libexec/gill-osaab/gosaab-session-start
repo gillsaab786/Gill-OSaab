@@ -8,9 +8,12 @@ WALL=/usr/share/wallpapers/GillOSaab/contents/images_dark/3840x2160.png
 [ -f "$HOME/.config/gill-osaab/wallpaper" ] && WALL=$(cat "$HOME/.config/gill-osaab/wallpaper")
 swaybg -i "$WALL" -m fill &
 # password prompts for system changes
-for agent in /usr/libexec/lxqt-policykit-agent /usr/bin/lxqt-policykit-agent /usr/libexec/polkit-gnome-authentication-agent-1; do
-  [ -x "$agent" ] && { "$agent" & break; }
-done
+# (the shell draws them itself when its Quickshell has polkit support; it starts the classic agent if not)
+if ! ls -d /usr/lib*/qt6/qml/Quickshell/Services/Polkit >/dev/null 2>&1; then
+  for agent in /usr/libexec/lxqt-policykit-agent /usr/bin/lxqt-policykit-agent /usr/libexec/polkit-gnome-authentication-agent-1; do
+    [ -x "$agent" ] && { "$agent" & break; }
+  done
+fi
 # dim after 4 min, lock after 5 (games/videos that ask to stay awake are respected)
 swayidle -w \
   timeout 240 'brightnessctl -s -q set 30%' resume 'brightnessctl -r -q' \
