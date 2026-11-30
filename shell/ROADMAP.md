@@ -16,6 +16,10 @@ Qt Quick via Quickshell. Runs on the Gill(OS) Core image (minimal Fedora bootc).
   workspace, so use the ci-shots branch.
 
 ## Next up (asked by Jas, do these first)
+VM audit (vm-audit.yml, tools/vm-tour.py): every USB build boots in QEMU/KVM, tours the desktop and every Settings
+page, collects journal warnings/errors + AUDIT lines (failed units, sound, apps, Problems, Settings start-up time)
+to the vm-shots branch. Round 5 (45741ff) clean: no failed units, Settings opens in 0.9 s, sound sink present,
+Bazaar/Bottles install. Still hardware-only: GPD audio codec, touch feel, Game Mode with real Steam, fingerprint.
 Done 2026-11-29 (redesign, merged to main): recent apps as Safari-style cards (icon + name above, red X on
 hover/tap, next card slides into its place, flick up, scroll; "Clear all" bin with lid on the right); genie into
 the bin (genie.h, bands with source boxes) for X/Super+Q/swipe-close; minimise pours into the Dock as a window
