@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=GlassTube
+GenericName=Video player
+Comment=Watch and download YouTube videos, without ads
+Exec=glasstube %u
+Icon=glasstube
+Terminal=false
+Categories=AudioVideo;Video;Player;Network;
+Keywords=youtube;video;watch;download;music;
+MimeType=x-scheme-handler/glasstube;
+StartupWMClass=glasstube

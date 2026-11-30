@@ -135,6 +135,13 @@ modules:
         - nautilus
         - brave-browser
         - vlc
+        # GlassTube (YouTube app): libmpv plays, yt-dlp finds the videos (Node.js runs YouTube's player
+        # code for it), ffmpeg joins video and sound when downloading
+        - mpv-libs
+        - python3-mpv
+        - yt-dlp
+        - nodejs
+        - ffmpeg-free
         - wireguard-tools
         - NetworkManager-openvpn
         - xdg-desktop-portal-wlr

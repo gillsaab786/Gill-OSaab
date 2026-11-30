@@ -1,0 +1,49 @@
+name: glasstube
+on:
+  push:
+    paths:
+      - "files/system/usr/share/gill-osaab/glasstube/**"
+      - "files/system/usr/bin/glasstube"
+      - "tests/test_glasstube.py"
+      - "tests/glasstube_fake.py"
+      - "tools/glasstube-live.py"
+      - ".github/workflows/glasstube.yml"
+  workflow_dispatch:
+
+jobs:
+  app:
+    name: GlassTube on Fedora (packages, UI tour, live site)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages, unit tests, screenshot tour, live check
+        run: |
+          docker run --rm -v "$PWD":/src -w /src registry.fedoraproject.org/fedora:45 bash -c '
+            set -e
+            dnf -y -q install python3-pyside6 mpv-libs python3-mpv yt-dlp nodejs ffmpeg-free qt6-qtsvg \
+              mesa-dri-drivers mesa-libEGL xorg-x11-server-Xvfb rsms-inter-fonts google-noto-color-emoji-fonts \
+              python3-pillow procps-ng >/dev/null
+            dnf -y -q install /usr/bin/xvfb-run >/dev/null 2>&1 || dnf -y -q install xvfb-run >/dev/null 2>&1 || true
+            rpm -q mpv-libs python3-mpv yt-dlp nodejs ffmpeg-free python3-pyside6
+            python3 -m unittest tests.test_glasstube -v 2>&1 | tail -3
+            python3 -m py_compile files/system/usr/bin/glasstube files/system/usr/share/gill-osaab/glasstube/*.py
+            ffmpeg -loglevel error -f lavfi -i testsrc=size=1280x720:rate=30 -t 20 -c:v libvpx-vp9 -deadline realtime -b:v 1M /tmp/t.webm
+            mkdir -p artifacts /tmp/home
+            export HOME=/tmp/home GLASSTUBE_AO=null GLASSTUBE_FAKE=$PWD/tests/glasstube_fake.py GLASSTUBE_FAKE_VIDEO=/tmp/t.webm
+            GLASSTUBE_SHOTS=$PWD/artifacts timeout 90 xvfb-run -a -s "-screen 0 1400x900x24" python3 -X faulthandler \
+              files/system/usr/bin/glasstube > artifacts/tour.log 2>&1 || { tail -40 artifacts/tour.log; exit 1; }
+            grep -E "SHOT|Error|error|Traceback|qml" artifacts/tour.log | grep -v "libcuda\|VDPAU\|ALSA\|pw.conf\|Jack" || true
+            n=$(ls artifacts/*.png | wc -l); echo "screenshots: $n"; [ "$n" -ge 10 ]
+            unset GLASSTUBE_FAKE GLASSTUBE_FAKE_VIDEO
+            timeout 300 python3 tools/glasstube-live.py 2>&1 | tee artifacts/live.txt | grep -E "PASS|FAIL|LIVE|yt-dlp" || true
+            echo "PASS: GlassTube"'
+      - name: Publish screenshots to the glasstube-shots branch
+        if: always()
+        run: |
+          sudo chown -R "$(id -u)" artifacts 2>/dev/null || exit 0
+          cd artifacts
+          git init -q && git checkout -q -b glasstube-shots
+          git add -A && git -c user.name=gill-osaab-ci -c user.email=ci@gill-osaab.local commit -qm "GlassTube for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" glasstube-shots

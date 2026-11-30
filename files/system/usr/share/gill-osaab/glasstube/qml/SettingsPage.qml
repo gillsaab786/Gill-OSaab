@@ -1,0 +1,97 @@
+import QtQuick
+import QtQuick.Controls
+
+// GlassTube's settings (saved in ~/.config/glasstube)
+Flickable {
+    id: f
+    contentHeight: col.implicitHeight + 60
+    clip: true
+    flickDeceleration: 2600
+    ScrollBar.vertical: ScrollBar {}
+    readonly property var s: tube.settings
+    function set(k, v) { tube.setSetting(k, v) }
+
+    component Group: Column {
+        property string title
+        width: col.width; spacing: 8
+        Text { text: parent.title; x: 6; color: Theme.sub; font.family: Theme.font; font.pixelSize: 13; font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 0.6 }
+    }
+    component Row_: Glass {
+        id: r
+        property string title
+        property string detail
+        default property alias extra: slot.data
+        width: col.width; height: detail ? 66 : 54; radius: 16
+        Column {
+            anchors { left: parent.left; leftMargin: 18; right: slot.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+            spacing: 2
+            Text { text: r.title; color: Theme.text; font.family: Theme.font; font.pixelSize: 15 }
+            Text { visible: r.detail !== ""; width: parent.width; elide: Text.ElideRight; text: r.detail; color: Theme.sub; font.family: Theme.font; font.pixelSize: 13 }
+        }
+        Row {
+            id: slot; spacing: 6
+            anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
+        }
+    }
+    component Switch_: Row_ {
+        property string key
+        Toggle { checked: !!f.s[key]; onToggled: (on) => f.set(key, on) }
+    }
+    component Choice: Row_ {
+        property string key
+        property var options: []   // [[value, label], ...]
+        Repeater {
+            model: options
+            Chip { text: modelData[1]; selected: f.s[key] === modelData[0]; onClicked: f.set(key, modelData[0]) }
+        }
+    }
+
+    Column {
+        id: col
+        x: 24; width: Math.min(760, f.width - 48)
+        spacing: 22
+        Group {
+            title: "Appearance"
+            Choice { title: "Theme"; key: "theme"; options: [["system", "Auto"], ["light", "Light"], ["dark", "Dark"], ["black", "Black"]] }
+            Switch_ { title: "Hide Shorts"; detail: "Leave out videos of a minute or less"; key: "hide_shorts" }
+        }
+        Group {
+            title: "Player gestures"
+            Switch_ { title: "Swipe for brightness"; detail: "Swipe up or down on the left of the video"; key: "gesture_brightness" }
+            Switch_ { title: "Swipe for volume"; detail: "Swipe up or down on the right of the video"; key: "gesture_volume" }
+            Switch_ { title: "Swipe to seek"; detail: "Swipe sideways to move through the video"; key: "gesture_seek" }
+            Choice { title: "Double-tap to skip"; key: "double_tap_seek"; options: [[0, "Off"], [5, "5 s"], [10, "10 s"], [15, "15 s"], [30, "30 s"]] }
+        }
+        Group {
+            title: "Playback"
+            Choice { title: "Default quality"; key: "quality"; options: [[480, "480p"], [720, "720p"], [1080, "1080p"], [1440, "1440p"], [2160, "4K"]] }
+            Choice { title: "Speed"; key: "speed"; options: [[0.75, "0.75×"], [1.0, "1×"], [1.25, "1.25×"], [1.5, "1.5×"], [2.0, "2×"]] }
+            Switch_ { title: "Autoplay"; detail: "Play the next video when one ends"; key: "autoplay" }
+            Switch_ { title: "Background play"; detail: "Keep playing when GlassTube is minimised"; key: "background_play" }
+            Switch_ { title: "Carry on where you left off"; key: "resume" }
+            Switch_ { title: "Captions on"; detail: "When the video has them (English)"; key: "captions" }
+        }
+        Group {
+            title: "Extras"
+            Switch_ { title: "Skip sponsors (SponsorBlock)"; detail: "Jumps over sponsors, self-promotion, subscribe reminders, intros and end cards"; key: "sponsorblock" }
+            Switch_ { title: "Show dislikes"; detail: "Return YouTube Dislike"; key: "dislikes" }
+        }
+        Group {
+            title: "Downloads"
+            Choice { title: "Format"; key: "download_format"; options: [["mp4", "MP4"], ["best", "Best (4K)"], ["audio", "Audio"]] }
+            Row_ { title: "Saved in"; detail: f.s.download_dir
+                   GlassButton { text: "Open"; icon: "folder"; size: 34; onClicked: tube.openUrl("file://" + f.s.download_dir) } }
+        }
+        Group {
+            title: "Library"
+            Row_ { title: "Watch history"; detail: "Kept only on this PC"
+                   GlassButton { text: "Clear"; icon: "trash"; size: 34; onClicked: { tube.clearHistory(); App.toast("History cleared") } } }
+            Row_ { title: "Subscriptions"; detail: tube.subscriptions().length + " channels, kept only on this PC; no Google account needed" }
+        }
+        Group {
+            title: "About"
+            Row_ { title: "GlassTube for Gill(OS)"; detail: "Video engine: yt-dlp " + tube.ytdlpVersion() }
+            Switch_ { title: "Keep the video engine up to date"; detail: "Gets the newest yt-dlp from its official releases (checked), as YouTube changes often"; key: "update_engine" }
+        }
+    }
+}
