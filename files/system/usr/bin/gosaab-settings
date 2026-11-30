@@ -59,7 +59,8 @@ class Backend:
     # Building the pages asks the system a few dozen questions (Wi-Fi, faces, fingerprints, firmware...),
     # each a program to run; one after another they kept Settings from opening for many seconds. Ask the
     # slow ones all at once in the background when Settings starts; the pages then use the answers.
-    PREFETCH = ("memory", "versions", "hardware", "wifi_networks", "bt_devices", "vpn_connections",
+    PREFETCH = ("memory", "versions", "hardware", "wifi_on", "wifi_networks", "bt_on", "bt_devices", "display_scale",
+                "kbd_light", "cloud_remotes", "vpn_connections",
                 "glasses_status", "problems", "install_summary", "hotkeys", "hotkey_actions", "face_status",
                 "fingerprint_status", "secure_boot", "power_status", "gpu_status", "fps_status", "security",
                 "sandboxed_apps", "driver_history", "lights_status")
@@ -261,14 +262,22 @@ class Backend:
         out = self._out(["nmcli", "-t", "-e", "yes", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"])
         return parse_wifi(out)
 
+    @staticmethod
+    def bt_present():
+        """A Bluetooth adapter at all? (bluetoothctl waits its whole timeout without one: Settings took 16 s
+        to open in a VM)"""
+        return any(Path("/sys/class/bluetooth").glob("hci*"))
+
     def bt_on(self):
-        return "Powered: yes" in self._out(["bluetoothctl", "show"])
+        return self.bt_present() and "Powered: yes" in self._out(["bluetoothctl", "show"], timeout=4)
 
     def bt_devices(self):
         """[{mac, name, paired, connected}]"""
-        devs = parse_bt_devices(self._out(["bluetoothctl", "devices"]))
-        paired = {d["mac"] for d in parse_bt_devices(self._out(["bluetoothctl", "devices", "Paired"]))}
-        conn = {d["mac"] for d in parse_bt_devices(self._out(["bluetoothctl", "devices", "Connected"]))}
+        if not self.bt_present():
+            return []
+        devs = parse_bt_devices(self._out(["bluetoothctl", "devices"], timeout=4))
+        paired = {d["mac"] for d in parse_bt_devices(self._out(["bluetoothctl", "devices", "Paired"], timeout=4))}
+        conn = {d["mac"] for d in parse_bt_devices(self._out(["bluetoothctl", "devices", "Connected"], timeout=4))}
         for d in devs:
             d["paired"], d["connected"] = d["mac"] in paired, d["mac"] in conn
         return sorted(devs, key=lambda d: (not d["connected"], not d["paired"], d["name"].lower()))
