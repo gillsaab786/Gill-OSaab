@@ -33,7 +33,7 @@ jobs:
             mkdir -p artifacts /tmp/home
             export HOME=/tmp/home GLASSTUBE_AO=null GLASSTUBE_FAKE=$PWD/tests/glasstube_fake.py GLASSTUBE_FAKE_VIDEO=/tmp/t.webm
             GLASSTUBE_SHOTS=$PWD/artifacts timeout 90 xvfb-run -a -s "-screen 0 1400x900x24" python3 -X faulthandler \
-              files/system/usr/bin/glasstube > artifacts/tour.log 2>&1 || { tail -40 artifacts/tour.log; exit 1; }
+              files/system/usr/share/gill-osaab/glasstube/app.py > artifacts/tour.log 2>&1 || { tail -40 artifacts/tour.log; exit 1; }
             grep -E "SHOT|Error|error|Traceback|qml" artifacts/tour.log | grep -v "libcuda\|VDPAU\|ALSA\|pw.conf\|Jack" || true
             n=$(ls artifacts/*.png | wc -l); echo "screenshots: $n"; [ "$n" -ge 10 ]
             unset GLASSTUBE_FAKE GLASSTUBE_FAKE_VIDEO

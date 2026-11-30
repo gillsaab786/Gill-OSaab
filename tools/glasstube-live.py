@@ -13,6 +13,7 @@ tmp = Path(tempfile.mkdtemp())
 store = t.Store(tmp / "data", tmp / "conf")
 store.set_setting("download_dir", str(tmp / "Videos" / "GlassTube"))
 tube = t.Tube(store)
+print("fetched newest yt-dlp:", tube.yt.update(0))
 print("yt-dlp", tube.yt.version())
 VID = "jNQXAC9IVRw"  # "Me at the zoo", 19 seconds
 fails = 0
