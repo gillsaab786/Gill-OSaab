@@ -26,7 +26,10 @@ Qt Quick via Quickshell. Runs on the Gill(OS) Core image (minimal Fedora bootc).
   auto-skip, hide Shorts, background play switch, downloads (MP4 ≤1080p, best ≤4K, audio) shown in the
   Activity panel, gestures (left = brightness, right = volume, sideways = seek, double-tap skip; each a
   switch), themes Auto/Light/Dark/Black. Tested: tests/test_glasstube.py, glasstube.yml (Fedora packages,
-  screenshot tour on glasstube-shots, live check against the site). To do: PiP window, real-site check on the GPD.
+  screenshot tour on glasstube-shots, live check against the site) and the VM audit (opens, trending feed and
+  search load on the real image). To do: PiP window, playback check on the GPD (cloud IPs get YouTube's bot check).
+- On redesign, not yet on main (so the release being downloaded isn't replaced): GE-Proton picked the ARM
+  (aarch64) build; now takes the PC one.
 VM audit (vm-audit.yml, tools/vm-tour.py): every USB build boots in QEMU/KVM, tours the desktop and every Settings
 page, collects journal warnings/errors + AUDIT lines (failed units, sound, apps, Problems, Settings start-up time)
 to the vm-shots branch. Round 5 (45741ff) clean: no failed units, Settings opens in 0.9 s, sound sink present,

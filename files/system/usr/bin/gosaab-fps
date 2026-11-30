@@ -96,8 +96,10 @@ def install_proton():
         with urllib.request.urlopen(GE_API, timeout=30) as r:
             rel = json.load(r)
         assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
-        tar = next(n for n in assets if n.endswith(".tar.gz"))
-        sums = next((n for n in assets if n.endswith(".sha512sum")), None)
+        # the PC build (releases also carry an ARM one, e.g. GE-Proton11-15-aarch64.tar.gz)
+        tar = next(n for n in assets if n.endswith(".tar.gz") and not any(a in n.lower() for a in ("aarch64", "arm64")))
+        sums = next((n for n in assets if n == tar[:-len(".tar.gz")] + ".sha512sum"), None) \
+            or next((n for n in assets if n.endswith(".sha512sum") and "aarch64" not in n), None)
         name = tar[:-len(".tar.gz")]
         if (TOOLS / name).is_dir():
             progress.finish(True, f"{name} is already installed.")
