@@ -145,6 +145,17 @@ def main():
             q.wait(wait)
         q.shot(out, f"07-settings-{i:02d}-{page}")
     q.wait(max(0, t0 + len(pages) * step + 2 - time.time()))
+    # GlassTube: opens, the home feed loads (trending), a search
+    q.type("clear; glasstube 2>&1 | logger -t AUDIT-glasstube -p user.err &\n")
+    q.wait(25)
+    q.shot(out, "07b-glasstube-home")
+    q.keys("ctrl", "f")
+    time.sleep(1)
+    q.type("nasa\n")
+    q.wait(15)
+    q.shot(out, "07c-glasstube-search")
+    q.keys("meta_l", "q")
+    time.sleep(3)
     # windows: open two apps, recent apps, minimise into the Dock, full screen
     q.type("foot -T Second & nautilus & \n")
     time.sleep(6)
