@@ -22,11 +22,11 @@ jobs:
         run: |
           docker run --rm -v "$PWD":/src -w /src registry.fedoraproject.org/fedora:45 bash -c '
             set -e
-            dnf -y -q install python3-pyside6 mpv-libs python3-mpv yt-dlp nodejs ffmpeg-free qt6-qtsvg \
+            dnf -y -q install python3-pyside6 mpv-libs yt-dlp nodejs ffmpeg-free qt6-qtsvg \
               mesa-dri-drivers mesa-libEGL xorg-x11-server-Xvfb rsms-inter-fonts google-noto-color-emoji-fonts \
               python3-pillow procps-ng >/dev/null
             dnf -y -q install /usr/bin/xvfb-run >/dev/null 2>&1 || dnf -y -q install xvfb-run >/dev/null 2>&1 || true
-            rpm -q mpv-libs python3-mpv yt-dlp nodejs ffmpeg-free python3-pyside6
+            rpm -q mpv-libs yt-dlp nodejs ffmpeg-free python3-pyside6
             python3 -m unittest tests.test_glasstube -v 2>&1 | tail -3
             python3 -m py_compile files/system/usr/bin/glasstube files/system/usr/share/gill-osaab/glasstube/*.py
             ffmpeg -loglevel error -f lavfi -i testsrc=size=1280x720:rate=30 -t 20 -c:v libvpx-vp9 -deadline realtime -b:v 1M /tmp/t.webm
