@@ -967,3 +967,12 @@ class FinalVersion(unittest.TestCase):
         b.remove_profile("steam:1245620")
         w.fill_profiles()
         self.assertEqual(b.profiles, {})
+
+
+def test_real_backend_prefetch_starts():
+    """Settings' start-up prefetch must never crash it (it did on Fedora's Python: a lazy import)."""
+    gs = load("usr/bin/gosaab-settings")
+    b = gs.Backend()
+    b.prefetch()
+    assert isinstance(b.face_status(), dict)
+    assert isinstance(b.fingerprint_status(), dict)

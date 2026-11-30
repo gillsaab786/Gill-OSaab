@@ -66,6 +66,20 @@ class QMP:
             elif ch in plain:
                 self.keys(plain[ch], hold=30)
 
+    def nudge(self):
+        """move the pointer a little: the desktop isn't idle (it locks after 5 minutes otherwise)"""
+        import random
+        ev = lambda t, d: {"type": t, "data": d}
+        x, y = random.randint(900, 1000), random.randint(560, 640)
+        self.cmd("input-send-event", events=[ev("abs", {"axis": "x", "value": int(x * 32767 / W)}),
+                                             ev("abs", {"axis": "y", "value": int(y * 32767 / H)})])
+
+    def wait(self, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            time.sleep(min(20, max(0, end - time.time())))
+            self.nudge()
+
     def click(self, x, y, button="left"):
         ax, ay = int(x * 32767 / W), int(y * 32767 / H)
         ev = lambda t, d: {"type": t, "data": d}
@@ -128,9 +142,9 @@ def main():
     for i, page in enumerate(pages):
         wait = t0 + i * step + step - 4 - time.time()
         if wait > 0:
-            time.sleep(wait)
+            q.wait(wait)
         q.shot(out, f"07-settings-{i:02d}-{page}")
-    time.sleep(max(0, t0 + len(pages) * step + 2 - time.time()))
+    q.wait(max(0, t0 + len(pages) * step + 2 - time.time()))
     # windows: open two apps, recent apps, minimise into the Dock, full screen
     q.type("foot -T Second & nautilus & \n")
     time.sleep(6)

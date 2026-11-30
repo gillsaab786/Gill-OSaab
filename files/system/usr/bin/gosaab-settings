@@ -65,24 +65,35 @@ class Backend:
                 "sandboxed_apps", "driver_history", "lights_status")
 
     def prefetch(self):
-        from concurrent.futures import ThreadPoolExecutor
-        pool = ThreadPoolExecutor(max_workers=8)
-        for name in self.PREFETCH:
-            fn = getattr(type(self), name, None)
-            if fn is None:
-                continue
-            self._pre[name] = pool.submit(fn, self)
+        # plain threads (concurrent.futures came back as a lazy import on Fedora's Python and crashed
+        # Settings at start); never let this stop Settings from opening
+        try:
+            import threading
+            for name in self.PREFETCH:
+                fn = getattr(type(self), name, None)
+                if fn is None:
+                    continue
+                box = {}
 
-            def cached(name=name, fn=fn):
-                fut = self._pre.pop(name, None)
-                if fut is not None:
+                def work(fn=fn, box=box):
                     try:
-                        return fut.result()
-                    except Exception:
-                        pass
-                return fn(self)
-            setattr(self, name, cached)
-        pool.shutdown(wait=False)
+                        box["value"] = fn(self)
+                    except Exception as e:  # asked again (and fails normally) when the page wants it
+                        box["error"] = e
+                th = threading.Thread(target=work, daemon=True)
+                th.start()
+                self._pre[name] = (th, box)
+
+                def cached(name=name, fn=fn):
+                    th_box = self._pre.pop(name, None)
+                    if th_box is not None:
+                        th_box[0].join()
+                        if "value" in th_box[1]:
+                            return th_box[1]["value"]
+                    return fn(self)
+                setattr(self, name, cached)
+        except Exception as e:
+            print(f"gosaab-settings: prefetch off ({e})", file=sys.stderr)
 
     def features(self):
         return read_conf(self.etc / "features.conf")
