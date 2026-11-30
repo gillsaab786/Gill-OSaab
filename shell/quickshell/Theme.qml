@@ -147,7 +147,7 @@ Singleton {
     function listed(e) { return !helperApp(e) && !isHidden(e.id) }
 
     // Apps kept in the Dock (right-click > Keep in Dock / Remove from Dock)
-    readonly property var defaultDock: ["org.gnome.Nautilus", "org.kde.dolphin", "brave-browser", "com.brave.Browser",
+    readonly property var defaultDock: ["org.gnome.Nautilus", "org.kde.dolphin", "brave-browser", "com.brave.Browser", "glasstube",
         "io.github.kolunmi.Bazaar", "waydroid.com.android.vending", "steam", "gosaab-emudeck", "gosaab-settings",
         "org.kde.konsole", "foot", "vlc", "org.videolan.VLC"]
     readonly property var dockApps: Array.isArray(cfg.dockApps) ? cfg.dockApps : defaultDock

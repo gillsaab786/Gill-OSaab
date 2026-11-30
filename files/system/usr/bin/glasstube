@@ -1,0 +1,8 @@
+#!/usr/bin/python3
+"""GlassTube: YouTube with the Liquid Glass look (no ads, downloads, SponsorBlock, gestures)"""
+import sys
+
+sys.path.insert(0, "/usr/share/gill-osaab/glasstube")
+import app  # noqa: E402
+
+sys.exit(app.main())
