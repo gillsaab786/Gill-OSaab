@@ -75,6 +75,7 @@ Flickable {
             title: "Extras"
             Switch_ { title: "Skip sponsors (SponsorBlock)"; detail: "Jumps over sponsors, self-promotion, subscribe reminders, intros and end cards"; key: "sponsorblock" }
             Switch_ { title: "Show dislikes"; detail: "Return YouTube Dislike"; key: "dislikes" }
+            Switch_ { title: "Use Brave's YouTube sign-in"; detail: "If YouTube asks to confirm you're not a bot: sign in on youtube.com in Brave first"; key: "browser_cookies" }
         }
         Group {
             title: "Downloads"

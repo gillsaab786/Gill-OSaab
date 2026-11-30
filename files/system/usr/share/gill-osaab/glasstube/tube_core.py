@@ -43,6 +43,7 @@ DEFAULTS = {
     "download_dir": str(HOME / "Videos" / "GlassTube"),
     "download_format": "mp4",   # mp4 (plays everywhere, up to 1080p), best (4K, webm/mkv), audio
     "region": "",
+    "browser_cookies": False,   # use Brave's YouTube sign-in (gets past "confirm you're not a bot")
     "update_engine": True,      # keep yt-dlp current from its official releases (YouTube changes often)
 }
 
@@ -223,7 +224,8 @@ def drop_shorts(videos, hide):
 class YtDlp:
     """Loads yt-dlp (our fresh copy first) and keeps it up to date in the background"""
 
-    def __init__(self, data=DATA):
+    def __init__(self, data=DATA, settings=None):
+        self.settings = settings or (lambda: {})
         self.data = Path(data)
         self.path = self.data / "yt-dlp"
         self._mod = None
@@ -283,6 +285,8 @@ class YtDlp:
             "js_runtimes": {"deno": {}, "node": {}},
             "remote_components": ["ejs:github"],
         }
+        if self.settings().get("browser_cookies"):
+            o["cookiesfrombrowser"] = ("brave",)
         o.update(extra)
         return o
 
@@ -300,7 +304,7 @@ class YtDlp:
 class Tube:
     def __init__(self, store=None, ytdlp=None, fetch=None):
         self.store = store or Store()
-        self.yt = ytdlp or YtDlp()
+        self.yt = ytdlp or YtDlp(settings=self.store.settings)
         self.fetch = fetch or self._fetch
 
     @staticmethod

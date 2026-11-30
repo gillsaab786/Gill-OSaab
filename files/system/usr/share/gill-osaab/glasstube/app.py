@@ -205,7 +205,7 @@ class Player(QObject):
             return
         self.save()
         self._vid, self._segments = vid, []
-        hdr = ",".join(f"{k}: {v}" for k, v in (headers or {}).items()
+        hdr = ",".join(f"{k}: {v}" for k, v in (plain(headers) or {}).items()
                        if k.lower() not in ("user-agent",) and "," not in str(v))
         opts = {"start": str(max(0.0, start))}
         if audio:
@@ -223,7 +223,7 @@ class Player(QObject):
 
     @Slot("QVariant")
     def setSegments(self, segs):
-        self._segments = [dict(s) for s in (segs or [])]
+        self._segments = [dict(s) for s in (plain(segs) or [])]
 
     @Slot(str)
     def addCaptions(self, url):
@@ -329,7 +329,7 @@ class Tube(QObject):
         }.get(method)
         if fn is None:
             return -1
-        return self._run(fn, *(args or []))
+        return self._run(fn, *(plain(args) or []))
 
     # ---- settings and lists (quick, from files)
     @Property("QVariant", notify=settingsChanged)
@@ -338,8 +338,7 @@ class Tube(QObject):
 
     @Slot(str, "QVariant")
     def setSetting(self, key, value):
-        if hasattr(value, "toVariant"):
-            value = value.toVariant()
+        value = plain(value)
         self.core.store.set_setting(key, value)
         self.settingsChanged.emit()
 
@@ -361,7 +360,7 @@ class Tube(QObject):
 
     @Slot("QVariant")
     def addHistory(self, v):
-        self.core.store.add_history(dict(v.toVariant() if hasattr(v, "toVariant") else v))
+        self.core.store.add_history(dict(plain(v)))
 
     @Slot()
     def clearHistory(self):
@@ -373,7 +372,7 @@ class Tube(QObject):
 
     @Slot("QVariant", result=bool)
     def toggleWatchLater(self, v):
-        return self.core.store.toggle_watch_later(dict(v.toVariant() if hasattr(v, "toVariant") else v))
+        return self.core.store.toggle_watch_later(dict(plain(v)))
 
     @Slot(result="QVariant")
     def positions(self):
@@ -459,10 +458,16 @@ class Tube(QObject):
         return list(self._active)
 
 
+def plain(v):
+    """a value from QML as plain Python (some PySide versions hand over JS arrays/objects as QJSValue)"""
+    return v.toVariant() if hasattr(v, "toVariant") else v
+
+
 def friendly(e):
     msg = str(e).splitlines()[0] if str(e) else e.__class__.__name__
-    if "Sign in to confirm" in msg or "bot" in msg.lower():
-        return "YouTube wants a sign-in check from this network. Try again in a bit."
+    if "Sign in to confirm" in msg or "not a bot" in msg:
+        return ("YouTube wants a sign-in check from this network. Sign in to YouTube in Brave, then turn on "
+                "“Use Brave's YouTube sign-in” in GlassTube's Settings.")
     if "Private video" in msg:
         return "This video is private."
     if "unavailable" in msg.lower():
