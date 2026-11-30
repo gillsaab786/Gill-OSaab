@@ -121,15 +121,16 @@ def main():
     # back in between); a picture of each
     pages = ["wifi", "appearance", "wallpaper", "display", "notifications", "lock", "privacy", "keyboard",
              "buttons", "game", "apps", "battery", "update", "problems", "about"]
-    q.type("clear; (for p in " + " ".join(pages) + "; do gosaab-settings $p & sleep 14; "
-           "pkill -f gosaab-settings; sleep 2; done) &\n")
+    step = 26  # Settings may take a while to start in a VM without a GPU; how long goes to the journal
+    q.type("clear; (for p in " + " ".join(pages) + "; do gosaab-settings $p 2>&1 | logger -t AUDIT-settings -p user.err & "
+           f"sleep {step - 2}; pkill -f bin/gosaab-settings; sleep 2; done) &\n")
     t0 = time.time()
     for i, page in enumerate(pages):
-        wait = t0 + i * 16 + 12 - time.time()
+        wait = t0 + i * step + step - 4 - time.time()
         if wait > 0:
             time.sleep(wait)
         q.shot(out, f"07-settings-{i:02d}-{page}")
-    time.sleep(max(0, t0 + len(pages) * 16 + 2 - time.time()))
+    time.sleep(max(0, t0 + len(pages) * step + 2 - time.time()))
     # windows: open two apps, recent apps, minimise into the Dock, full screen
     q.type("foot -T Second & nautilus & \n")
     time.sleep(6)

@@ -12,6 +12,24 @@ sys.path.insert(0, "/usr/libexec/gill-osaab")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "../libexec/gill-osaab"))
 from gosaab_common import ETC, is_on, read_conf  # noqa: E402
 
+_STARTED = time.monotonic()
+_real_run = subprocess.run
+
+
+def _timed_run(*args, **kwargs):
+    """subprocess.run that says when a system call made Settings wait (shows in the journal/terminal)"""
+    t = time.monotonic()
+    try:
+        return _real_run(*args, **kwargs)
+    finally:
+        took = time.monotonic() - t
+        if took > 0.4:
+            cmd = args[0] if args else kwargs.get("args")
+            print(f"gosaab-settings: waited {took:.1f}s for {' '.join(map(str, cmd))[:120]}", file=sys.stderr, flush=True)
+
+
+subprocess.run = _timed_run
+
 from PySide6.QtCore import (QEasingCurve, QProcess, QPropertyAnimation, QRectF, QSize, Qt,  # noqa: E402
                             Property, QEvent, QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap  # noqa: E402
@@ -36,6 +54,35 @@ class Backend:
 
     def __init__(self):
         self.etc = ETC
+        self._pre = {}
+
+    # Building the pages asks the system a few dozen questions (Wi-Fi, faces, fingerprints, firmware...),
+    # each a program to run; one after another they kept Settings from opening for many seconds. Ask the
+    # slow ones all at once in the background when Settings starts; the pages then use the answers.
+    PREFETCH = ("memory", "versions", "hardware", "wifi_networks", "bt_devices", "vpn_connections",
+                "glasses_status", "problems", "install_summary", "hotkeys", "hotkey_actions", "face_status",
+                "fingerprint_status", "secure_boot", "power_status", "gpu_status", "fps_status", "security",
+                "sandboxed_apps", "driver_history", "lights_status")
+
+    def prefetch(self):
+        from concurrent.futures import ThreadPoolExecutor
+        pool = ThreadPoolExecutor(max_workers=8)
+        for name in self.PREFETCH:
+            fn = getattr(type(self), name, None)
+            if fn is None:
+                continue
+            self._pre[name] = pool.submit(fn, self)
+
+            def cached(name=name, fn=fn):
+                fut = self._pre.pop(name, None)
+                if fut is not None:
+                    try:
+                        return fut.result()
+                    except Exception:
+                        pass
+                return fn(self)
+            setattr(self, name, cached)
+        pool.shutdown(wait=False)
 
     def features(self):
         return read_conf(self.etc / "features.conf")
@@ -1734,6 +1781,8 @@ class Settings(QMainWindow):
     def __init__(self, backend=None):
         super().__init__()
         self.backend = backend or Backend()
+        if backend is None:
+            self.backend.prefetch()
         self.setWindowTitle("Gill(OS) Settings")
         self.setWindowIcon(QIcon.fromTheme("gill-osaab"))
         self.resize(1000, 680)
@@ -3935,6 +3984,7 @@ def main():
     if want:
         w.open_page(want)
     w.show()
+    print(f"gosaab-settings: window up {time.monotonic() - _STARTED:.1f}s after start", file=sys.stderr, flush=True)
     return app.exec()
 
 

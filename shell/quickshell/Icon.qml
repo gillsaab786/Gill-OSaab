@@ -175,6 +175,10 @@ Canvas {
         case "close":
             line([6, 6, 18, 18]); line([18, 6, 6, 18])
             break
+        case "lock": // padlock
+            rrect(5, 10.5, 14, 10.5, 2.5); c.fill()
+            c.beginPath(); c.moveTo(8, 10.5); c.lineTo(8, 7.5); c.arc(12, 7.5, 4, Math.PI, 0); c.lineTo(16, 10.5); c.stroke()
+            break
         default:
             dot(12, 12, 4)
         }

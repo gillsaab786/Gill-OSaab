@@ -127,10 +127,13 @@ Singleton {
 
     // Helper entries apps ship that people never launch themselves
     readonly property var hiddenApps: ["footclient", "foot-server", "gosaab-open", "org.freedesktop.IBus.Setup",
-        "nm-connection-editor", "lxqt-policykit-agent", "xdg-desktop-portal-gtk"]
+        "nm-connection-editor", "lxqt-policykit-agent", "xdg-desktop-portal-gtk",
+        // pulled in by other packages, not apps anyone opens (found on the VM tour's Launchpad)
+        "occt-draw", "OCCT-draw", "org.kde.kdeconnect.nonplasma", "org.kde.kdeconnect.sms",
+        "org.kde.kdeconnect-indicator", "org.kde.kdeconnect.daemon", "org.kde.kdeconnect.handler"]
     // apps a system helper, never shown (Wine's Notepad, Regedit...; Wine Configuration stays in)
     function helperApp(e) {
-        return e.noDisplay || hiddenApps.indexOf(e.id) >= 0
+        return e.noDisplay || hiddenApps.indexOf(e.id) >= 0 || /^(draw|occt)/i.test(e.id) && /OpenCASCADE/i.test(e.name || "")
             || /^wine-(notepad|regedit|winemine|wordpad|winhelp|oleview|uninstaller|wineboot|taskmgr|control|cmd|iexplore|explorer|winefile|mime-msi|mime-.*)$/.test(e.id)
     }
     // apps you hid yourself (Launchpad: right-click or hold > Hide); kept in appearance.json "hiddenApps"
