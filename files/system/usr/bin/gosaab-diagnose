@@ -40,6 +40,11 @@ NOISE = [
     r"/boot/loader/entries.*symbolic links", r"\"/usr/local/\S*\": Read-only file system", r"fchmod\(\) of / failed: Read-only", r"virt/tdx: TDX not supported",
     r"No support for _PRR ACPI method", r"Failed to read MSFT supported features", r"calc_l1\d?_pwron",
     r"iwlwifi .*check git://", r"iwlwifi .*no suitable firmware found", r"agetty.*ttyS\d",
+    # seen in the VM audit: bootc's /home, /srv, /root are links; no saved mixer state on the first start;
+    # pktcdvd on optical drives; irqbalance in VMs; accounts-daemon's optional /etc/tcb
+    r"already exists and is not a directory", r"asound\.state", r"pktsetup", r"irqbalance",
+    r"Unable to open /etc/tcb", r"recently-used\.xbel", r"Missed message org\.freedesktop\.DBus",
+    r"BlueZ system service is not available", r"is not UTF-8",
 ]
 NOISE_RE = re.compile("|".join(NOISE), re.I)
 SEVERITY = {"security": 3, "crash": 3, "missing-driver": 3, "failed-service": 2, "missing-firmware": 2, "update-failed": 2, "install-failed": 3,
