@@ -1,0 +1,12 @@
+Cannot load libcuda.so.1
+SHOT home
+SHOT explore
+SHOT settings
+Failed to open VDPAU backend libvdpau_nvidia.so: cannot open shared object file: No such file or directory
+SHOT watch
+SHOT watch-menu
+SHOT watch-brightness
+SHOT fullscreen
+SHOT mini
+SHOT home-light
+SHOT downloads
