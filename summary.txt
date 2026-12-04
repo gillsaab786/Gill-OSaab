@@ -1,0 +1,54 @@
+== AUDIT
+AUDIT failed units:[0m
+AUDIT failed user units:[0m
+AUDIT sound:  ├─ Sinks: │ * 51. Built-in Audio Analog Stereo [vol: 0.40] │ ├─ Sources: ├─ Sinks: │ ├─ Sources:[0m
+AUDIT apps: com.usebottles.bottles io.github.kolunmi.Bazaar[0m
+AUDIT problems: [{"kind": "security", "title": "Your password is the default one", "detail": "Anyone who knows the test build's password can sign in or approve changes. Change it: Settings > Apps & Security > Change password.", "source": "security", "time": 1796401766, "state": true, "first": 1796401766, "last": 1796401766, "count": 1}][0m
+AUDIT activity: { "title": "Your apps are ready", "items": [  {   "id": "flathub",   "name": "Flathub app store",   "state": "done",   "detail": "",   "updated": 1796401558,   "percent": 100  },  {   "id": "bazaar",   "name": "Bazaar (Linux apps)",   "state": "done",   "detail": "",   "updated": 1796401586,   "percent": 100  },  {   "id": "bottles",   "name": "Bottles (Windows apps)",   "state": "done",   "detail": "",   "updated": 1796401634,   "percent": 100  },  {   "id": "proton",   "name": "GE-Proton (games)",   "state": "done",   "detail": "",   "updated": 1796401651,   "percent": 100  },  {   "id": "job-installing-ge-proton",   "name": "Installing GE-Proton",   "state": "done",   "detail": "GE-Proton11-16-aarch64 installed. Choose it in Steam \u203a Settings \u203a Compatibility.",   "updated": 179[0m
+AUDIT-settings[6003]: [0;1;31mgosaab-settings: waited 0.4s for rclone listremotes[0m
+AUDIT-settings[6003]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-fingerprint status[0m
+AUDIT-settings[6003]: [0;1;31mgosaab-settings: waited 0.5s for gosaab-update-component --versions[0m
+AUDIT-settings[6003]: [0;1;31mgosaab-settings: window up 1.1s after start[0m
+AUDIT-settings[6243]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-update-component --versions[0m
+AUDIT-settings[6243]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-settings[6463]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-update-component --versions[0m
+AUDIT-settings[6463]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-fingerprint status[0m
+AUDIT-settings[6463]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-settings[6688]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-update-component --versions[0m
+AUDIT-settings[6688]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-settings[6902]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-settings[7132]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-settings[7337]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-update-component --versions[0m
+AUDIT-settings[7337]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-settings[7569]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-settings[7777]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-update-component --versions[0m
+AUDIT-settings[7777]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-fingerprint status[0m
+AUDIT-settings[7777]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-settings[8003]: [0;1;31mgosaab-settings: window up 0.8s after start[0m
+AUDIT-settings[8214]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-update-component --versions[0m
+AUDIT-settings[8214]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-settings[8440]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-settings[8650]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-update-component --versions[0m
+AUDIT-settings[8650]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-fingerprint status[0m
+AUDIT-settings[8650]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-settings[8882]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-update-component --versions[0m
+AUDIT-settings[8882]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-settings[9090]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-update-component --versions[0m
+AUDIT-settings[9090]: [0;1;31mgosaab-settings: waited 0.4s for gosaab-fingerprint status[0m
+AUDIT-settings[9090]: [0;1;31mgosaab-settings: window up 0.9s after start[0m
+AUDIT-glasstube[9382]: [0;1;31mMESA-EGL: warning: egl: failed to create dri2 screen[0m
+AUDIT-glasstube[9382]: [0;1;31mMESA-EGL: warning: egl: failed to create dri2 screen[0m
+AUDIT-glasstube[9382]: [0;1;31mCannot load libcuda.so.1[0m
+== failed / errors (top 80 distinct)
+      2 AUDIT-glasstube[9382]: [0;1;31mMESA-EGL: warning: egl: failed to create dri2 screen[0m
+      1 systemd-tmpfiles[834]: [0;1;31mfchmod() of / failed: Read-only file system[0m
+      1 systemd-tmpfiles[834]: [0;1;31mFailed to create directory or subvolume "/usr/local/sbin": Read-only file system[0m
+      1 systemd-logind[2016]: [0;1;31mFailed to open '/boot/loader/entries': Too many levels of symbolic links[0m
+      1 irqbalance[1882]: [0;1;33m[0;1;38:5:185mthermal: failed to receive messages.[0m
+      1 irqbalance[1882]: [0;1;33m[0;1;38:5:185mFailed to initialize thermal events.[0m
+      1 gvfsd-recent[9693]: [0;1;33m[0;1;38:5:185mUnable to load /var/home/gill/.local/share/recently-used.xbel: Failed to open file “/var/home/gill/.local/share/recently-used.xbel”: No such file or directory[0m
+      1 gill[5341]: [0;1;31mAUDIT failed user units:[0m
+      1 gill[5232]: [0;1;31mAUDIT failed units:[0m
+      1 /usr/libexec/xdg-desktop-portal[3199]: [0;1;33m[0;1;38:5:185mg_value_unset: assertion 'value_table' failed[0m
+      1 (udev-worker)[761]: [0;1;33m[0;1;38:5:185msr0: Process '/usr/sbin/pktsetup -i -d 11:0' failed with exit code 1.[0m
+      1 (udev-worker)[2063]: [0;1;33m[0;1;38:5:185msr0: Process '/usr/sbin/pktsetup -i -d 11:0' failed with exit code 1.[0m
