@@ -4,7 +4,7 @@ GlassTube          Gill(OS) project            https://github.com/gillsaab786/Gi
 Qt / PySide6       LGPL-3.0                    https://www.qt.io  https://wiki.qt.io/Qt_for_Python
 python-mpv         GPL-2.0+ / LGPL-2.1+        https://github.com/jaseg/python-mpv
 libmpv (Windows)   GPL-2.0+                    https://mpv.io  (build: https://github.com/shinchiro/mpv-winbuild-cmake)
-FFmpeg             GPL (yt-dlp's builds)       https://ffmpeg.org  (build: https://github.com/yt-dlp/FFmpeg-Builds)
+FFmpeg             GPL (shared build)          https://ffmpeg.org  (build: https://github.com/BtbN/FFmpeg-Builds)
 deno               MIT                         https://deno.com  https://github.com/denoland/deno
 yt-dlp             Unlicense                   https://github.com/yt-dlp/yt-dlp
 Python             PSF License                 https://www.python.org

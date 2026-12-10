@@ -23,7 +23,8 @@ sys.path.insert(0, str(HERE))
 # JavaScript runtime for YouTube (deno) and ffmpeg inside the app: make them findable first.
 if getattr(sys, "frozen", False):
     _BUNDLE = Path(getattr(sys, "_MEIPASS", HERE))
-    os.environ["PATH"] = os.pathsep.join([str(_BUNDLE), str(_BUNDLE / "tools"), os.environ.get("PATH", "")])
+    os.environ["PATH"] = os.pathsep.join(
+        [str(_BUNDLE), str(_BUNDLE / "tools"), str(_BUNDLE / "tools" / "bin"), os.environ.get("PATH", "")])
     if hasattr(os, "add_dll_directory"):
         os.add_dll_directory(str(_BUNDLE))
 WINDOWS = sys.platform == "win32"

@@ -117,7 +117,7 @@ jobs:
             GLASSTUBE_FAKE_VIDEO="$(cygpath -w "$PWD/t.webm")" GLASSTUBE_FAKE_DIR="$(cygpath -w "$PWD/fake")" \
             GLASSTUBE_SHOTS="$(cygpath -w "$PWD/shots")"
           timeout 150 gtdist/GlassTube/GlassTube.exe > shots/tour.log 2>&1 || echo "exit $?"
-          grep -E "SHOT|Error|error|Traceback" shots/tour.log | head -30 || true
+          tail -40 shots/tour.log || true
           n=$(ls shots/*.png 2>/dev/null | wc -l); echo "screenshots: $n"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -148,7 +148,9 @@ jobs:
       - name: Python parts
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libmpv1 xvfb libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1-mesa-dri >/dev/null
+          sudo apt-get install -y -qq libmpv1 xvfb libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
+            libegl1 libgl1-mesa-dri >/dev/null
           pip install -q PySide6-Essentials yt-dlp pyinstaller pillow
       - name: deno, ffmpeg
         run: python packaging/desktop-apps/fetch_tools.py linux /tmp/gt-extra
@@ -159,18 +161,18 @@ jobs:
             --paths "$GT" --hidden-import app --hidden-import tube_core --hidden-import mpv --hidden-import PySide6.QtSvg \
             --collect-submodules yt_dlp --collect-data yt_dlp \
             --add-data "$GT/qml:qml" --add-data "$GT/glasstube.svg:." \
-            --add-binary "/tmp/gt-extra/tools/*:tools" \
+            --add-data "/tmp/gt-extra/tools:tools" \
             --distpath /tmp/gt-dist --workpath /tmp/gt-work packaging/desktop-apps/glasstube_main.py 2>&1 | grep -E "ERROR|completed successfully" || true
           test -x /tmp/gt-dist/GlassTube/GlassTube
       - name: Screenshot tour (made-up videos)
         run: |
           mkdir -p shots /tmp/fake
-          /tmp/gt-extra/tools/ffmpeg -loglevel error -f lavfi -i testsrc=size=1280x720:rate=30 -t 20 -c:v libvpx-vp9 -deadline realtime -b:v 1M /tmp/t.webm
+          /tmp/gt-extra/tools/bin/ffmpeg -loglevel error -f lavfi -i testsrc=size=1280x720:rate=30 -t 20 -c:v libvpx-vp9 -deadline realtime -b:v 1M /tmp/t.webm
           export GLASSTUBE_AO=null GLASSTUBE_FAKE="$PWD/tests/glasstube_fake.py" GLASSTUBE_FAKE_VIDEO=/tmp/t.webm \
             GLASSTUBE_FAKE_DIR=/tmp/fake GLASSTUBE_SHOTS="$PWD/shots" HOME=/tmp/home
           mkdir -p /tmp/home
           timeout 150 xvfb-run -a -s "-screen 0 1400x900x24" /tmp/gt-dist/GlassTube/GlassTube > shots/tour.log 2>&1 || echo "exit $?"
-          grep -E "SHOT|Error|error|Traceback" shots/tour.log | grep -v "ALSA\|VDPAU\|libcuda" | head -30 || true
+          grep -v "ALSA\|VDPAU\|libcuda" shots/tour.log | tail -40 || true
           n=$(ls shots/*.png 2>/dev/null | wc -l); echo "screenshots: $n"; [ "$n" -ge 10 ]
       - uses: actions/upload-artifact@v4
         if: always()
@@ -190,6 +192,23 @@ jobs:
         with:
           name: glasstube-linux
           path: dist/*.tar.gz
+
+  shots:
+    # The screenshot tours, on the desktop-apps-shots branch (to look at without downloading artifacts)
+    needs: [glasstube-windows, glasstube-linux]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: glasstube-*-shots
+          path: shots
+      - name: Publish
+        run: |
+          cd shots 2>/dev/null || exit 0
+          git init -q && git checkout -q -b desktop-apps-shots
+          git add -A && git -c user.name=gill-osaab-ci -c user.email=ci@gill-osaab.local commit -qm "desktop apps for ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" desktop-apps-shots
 
   release:
     needs: [torrent-windows, torrent-linux, glasstube-windows, glasstube-linux]

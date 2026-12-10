@@ -17,6 +17,9 @@ def sub(path, pattern, repl, count=0):
 
 
 sub("CMakeLists.txt", r'set\(BINARY_NAME "[^"]*"\)', 'set(BINARY_NAME "TorrentSearchEngine")')
+# Visual Studio 2026 refuses the old coroutine header the web view plugin still uses, unless this is set.
+sub("CMakeLists.txt", r"(project\([^)]*\)\n)",
+    r"\1add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)\n", count=1)
 sub("runner/main.cpp", r'window\.Create\(L"[^"]*"', 'window.Create(L"Torrent Search Engine"')
 sub("runner/main.cpp", r"Win32Window::Size size\(\d+, \d+\);", "Win32Window::Size size(1180, 760);")
 for key in ("FileDescription", "ProductName", "InternalName"):
