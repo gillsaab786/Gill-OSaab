@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 
 // GlassTube's settings (saved in ~/.config/glasstube)
 Flickable {
@@ -10,6 +11,30 @@ Flickable {
     ScrollBar.vertical: ScrollBar {}
     readonly property var s: tube.settings
     function set(k, v) { tube.setSetting(k, v) }
+    readonly property bool windows: Qt.platform.os === "windows"
+    property int subsCount: tube.subscriptions().length
+    property bool importing: false
+    function imported(ok, data, from) {
+        importing = false
+        subsCount = tube.subscriptions().length
+        if (!ok) { App.toast(data); return }
+        App.toast(data.added + " channel" + (data.added === 1 ? "" : "s") + " added from " + from +
+                  (data.found > data.added ? " (" + (data.found - data.added) + " were already here)" : ""))
+    }
+    function importSubs() {
+        if (!s.signin_browser) { App.toast("Choose the browser you're signed in to YouTube with first"); return }
+        importing = true
+        App.call("import_subscriptions", [], function (ok, data) { f.imported(ok, data, "your YouTube account") })
+    }
+    FileDialog {
+        id: takeout
+        title: "subscriptions.csv from Google Takeout"
+        nameFilters: ["Takeout subscriptions (*.csv)", "All files (*)"]
+        onAccepted: {
+            f.importing = true
+            App.call("import_takeout", [String(selectedFile)], function (ok, data) { f.imported(ok, data, "the Takeout file") })
+        }
+    }
 
     component Group: Column {
         property string title
@@ -51,6 +76,27 @@ Flickable {
         x: 24; width: Math.min(760, f.width - 48)
         spacing: 22
         Group {
+            title: "YouTube account"
+            Choice {
+                title: "Signed in through"
+                detail: f.windows ? "Sign in on youtube.com in Firefox first (Windows locks Chrome's, Edge's and Brave's)"
+                                  : "Sign in on youtube.com in that browser first"
+                key: "signin_browser"
+                options: f.windows ? [["", "Off"], ["firefox", "Firefox"]]
+                                   : [["", "Off"], ["firefox", "Firefox"], ["brave", "Brave"], ["chrome", "Chrome"], ["chromium", "Chromium"]]
+            }
+            Row_ {
+                title: "Your YouTube subscriptions"
+                detail: f.subsCount + " channels here" + (f.s.signin_browser ? " · new ones on YouTube come in daily" : "")
+                GlassButton { text: f.importing ? "Bringing in…" : "Bring in"; icon: "subs"; size: 34; enabled: !f.importing; onClicked: f.importSubs() }
+            }
+            Row_ {
+                title: "From Google Takeout"
+                detail: "No browser sign-in? takeout.google.com › YouTube › subscriptions.csv"
+                GlassButton { text: "Choose file"; icon: "folder"; size: 34; enabled: !f.importing; onClicked: takeout.open() }
+            }
+        }
+        Group {
             title: "Appearance"
             Choice { title: "Theme"; key: "theme"; options: [["system", "Auto"], ["light", "Light"], ["dark", "Dark"], ["black", "Black"]] }
             Switch_ { title: "Hide Shorts"; detail: "Leave out videos of a minute or less"; key: "hide_shorts" }
@@ -75,19 +121,18 @@ Flickable {
             title: "Extras"
             Switch_ { title: "Skip sponsors (SponsorBlock)"; detail: "Jumps over sponsors, self-promotion, subscribe reminders, intros and end cards"; key: "sponsorblock" }
             Switch_ { title: "Show dislikes"; detail: "Return YouTube Dislike"; key: "dislikes" }
-            Switch_ { title: "Use Brave's YouTube sign-in"; detail: "If YouTube asks to confirm you're not a bot: sign in on youtube.com in Brave first"; key: "browser_cookies" }
         }
         Group {
             title: "Downloads"
             Choice { title: "Format"; key: "download_format"; options: [["mp4", "MP4"], ["best", "Best (4K)"], ["audio", "Audio"]] }
             Row_ { title: "Saved in"; detail: f.s.download_dir
-                   GlassButton { text: "Open"; icon: "folder"; size: 34; onClicked: tube.openUrl("file://" + f.s.download_dir) } }
+                   GlassButton { text: "Open"; icon: "folder"; size: 34; onClicked: tube.openFile(f.s.download_dir) } }
         }
         Group {
             title: "Library"
             Row_ { title: "Watch history"; detail: "Kept only on this PC"
                    GlassButton { text: "Clear"; icon: "trash"; size: 34; onClicked: { tube.clearHistory(); App.toast("History cleared") } } }
-            Row_ { title: "Subscriptions"; detail: tube.subscriptions().length + " channels, kept only on this PC; no Google account needed" }
+            Row_ { title: "Subscriptions"; detail: f.subsCount + " channels, kept on this PC (bring in yours under YouTube account)" }
         }
         Group {
             title: "About"

@@ -335,7 +335,8 @@ class Tube(QObject):
             "related": self.core.related, "channel": self.core.channel, "comments": self.core.comments,
             "dislikes": self.core.dislikes, "segments": self.core.sponsor_segments,
             "streams": self.core.streams, "subscriptions": self.core.subscriptions_feed,
-            "downloads": self.core.downloads,
+            "downloads": self.core.downloads, "import_subscriptions": self.core.import_subscriptions,
+            "import_takeout": lambda p: self.core.import_takeout(QUrl(p).toLocalFile() if p.startswith("file:") else p),
         }.get(method)
         if fn is None:
             return -1
@@ -479,8 +480,8 @@ def plain(v):
 def friendly(e):
     msg = str(e).splitlines()[0] if str(e) else e.__class__.__name__
     if "Sign in to confirm" in msg or "not a bot" in msg:
-        return ("YouTube wants a sign-in check from this network. Sign in to YouTube in Brave, then turn on "
-                "“Use Brave's YouTube sign-in” in GlassTube's Settings.")
+        return ("YouTube wants a sign-in check from this network. Sign in on youtube.com in your browser "
+                "(Firefox on Windows), then choose it in GlassTube's Settings › YouTube account.")
     if "Private video" in msg:
         return "This video is private."
     if "unavailable" in msg.lower():
@@ -626,8 +627,11 @@ def main(argv=None):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         mod.install(core, os.environ.get("GLASSTUBE_FAKE_DIR", "/tmp/glasstube-fake"))
-    elif store.settings().get("update_engine", True):
-        threading.Thread(target=core.yt.update, daemon=True).start()  # a fresh yt-dlp for next time
+    else:
+        if store.settings().get("update_engine", True):
+            threading.Thread(target=core.yt.update, daemon=True).start()  # a fresh yt-dlp for next time
+        # signed in through a browser: channels you subscribed to on YouTube since yesterday come in too
+        threading.Thread(target=core.sync_subscriptions, daemon=True).start()
     player = Player(store)
     tube = Tube(core)
 

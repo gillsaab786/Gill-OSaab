@@ -182,5 +182,50 @@ class Engine(unittest.TestCase):
         self.assertTrue(any("channel_id=UCabc" in u for u in self.calls))
 
 
+    def test_your_youtube_subscriptions(self):
+        ch = lambda n: "UC" + n * 22
+        self.yt.entries = [
+            {"_type": "url", "id": ch("a"), "channel_id": ch("a"), "channel": "Alpha",
+             "thumbnails": [{"url": "//yt3.ggpht.com/small"}, {"url": "//yt3.ggpht.com/big"}]},
+            {"_type": "url", "id": ch("b"), "channel_id": ch("b"), "title": "Beta"},
+            {"_type": "url", "id": "not-a-channel", "title": "skip me"},
+        ]
+        with self.assertRaises(ValueError):  # no browser chosen yet
+            self.tube.import_subscriptions()
+        self.store.set_setting("signin_browser", "firefox")
+        self.store.subscribe(ch("b"), "Beta")
+        self.assertEqual(self.tube.import_subscriptions(), {"found": 2, "added": 1})
+        self.assertEqual(self.yt.urls[-1], "https://www.youtube.com/feed/channels")
+        alpha = next(s for s in self.store.subscriptions() if s["id"] == ch("a"))
+        self.assertEqual((alpha["name"], alpha["avatar"]), ("Alpha", "https://yt3.ggpht.com/big"))
+        self.assertEqual(t.YtDlp(settings=self.store.settings).opts()["cookiesfrombrowser"], ("firefox",))
+        # Once a day on its own
+        n = len(self.yt.urls)
+        self.assertIsNone(self.tube.sync_subscriptions())
+        self.store.set_setting("subs_synced", 0)
+        self.assertEqual(self.tube.sync_subscriptions(), {"found": 2, "added": 0})
+        self.assertEqual(len(self.yt.urls), n + 1)
+
+    def test_takeout_file(self):
+        f = Path(self.tmp.name) / "subscriptions.csv"
+        f.write_text("\ufeffChannel Id,Channel Url,Channel Title\n"
+                     "UCxxxxxxxxxxxxxxxxxxxxx1,http://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxx1,Ben Cowen\n"
+                     "UCyyyyyyyyyyyyyyyyyyyyy2,http://www.youtube.com/channel/UCyyyyyyyyyyyyyyyyyyyyy2,\"Gareth, Soloway\"\n\n",
+                     encoding="utf-8")
+        self.assertEqual(self.tube.import_takeout(str(f)), {"found": 2, "added": 2})
+        self.assertEqual([s["name"] for s in self.store.subscriptions()], ["Ben Cowen", "Gareth, Soloway"])
+        self.assertEqual(self.tube.import_takeout(str(f)), {"found": 2, "added": 0})
+        bad = Path(self.tmp.name) / "x.csv"
+        bad.write_text("nothing,here\n")
+        with self.assertRaises(ValueError):
+            self.tube.import_takeout(str(bad))
+
+    def test_old_brave_switch_carries_over(self):
+        self.store.set_setting("browser_cookies", True)
+        tube = t.Tube(self.store, self.yt, lambda u, timeout=12: "")
+        self.assertEqual(tube.store.settings()["signin_browser"], "brave")
+        self.assertFalse(tube.store.settings()["browser_cookies"])
+
+
 if __name__ == "__main__":
     unittest.main()

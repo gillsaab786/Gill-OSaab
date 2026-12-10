@@ -47,7 +47,9 @@ DEFAULTS = {
     "download_dir": str(HOME / "Videos" / "GlassTube"),
     "download_format": "mp4",   # mp4 (plays everywhere, up to 1080p), best (4K, webm/mkv), audio
     "region": "",
-    "browser_cookies": False,   # use Brave's YouTube sign-in (gets past "confirm you're not a bot")
+    "browser_cookies": False,   # (old) use Brave's YouTube sign-in: now signin_browser = "brave"
+    "signin_browser": "",       # your YouTube sign-in, borrowed from this browser: firefox, brave, chrome, edge…
+    "subs_synced": 0,           # when your YouTube subscriptions were last brought in (they're checked daily)
     "update_engine": True,      # keep yt-dlp current from its official releases (YouTube changes often)
 }
 
@@ -107,6 +109,22 @@ class Store:
 
     def unsubscribe(self, channel_id):
         self._save_list("subscriptions", [s for s in self.subscriptions() if s.get("id") != channel_id])
+
+    def add_subscriptions(self, channels):
+        """adds channels ({id, name, avatar}) not here yet; returns how many were new"""
+        subs = self.subscriptions()
+        have = {s.get("id") for s in subs}
+        new = [c for c in channels if c.get("id") and c["id"] not in have]
+        for c in new:
+            have.add(c["id"])
+            subs.append({"id": c["id"], "name": c.get("name") or c["id"], "avatar": c.get("avatar", "")})
+        if new:
+            self._save_list("subscriptions", sorted(subs, key=lambda s: s["name"].lower()))
+        return len(new)
+
+    def signin_browser(self):
+        s = self.settings()
+        return s.get("signin_browser") or ("brave" if s.get("browser_cookies") else "")
 
     def history(self):
         return self._list("history")
@@ -289,8 +307,10 @@ class YtDlp:
             "js_runtimes": {"deno": {}, "node": {}},
             "remote_components": ["ejs:github"],
         }
-        if self.settings().get("browser_cookies"):
-            o["cookiesfrombrowser"] = ("brave",)
+        s = self.settings()
+        browser = s.get("signin_browser") or ("brave" if s.get("browser_cookies") else "")
+        if browser:
+            o["cookiesfrombrowser"] = (browser,)
         o.update(extra)
         return o
 
@@ -310,6 +330,10 @@ class Tube:
         self.store = store or Store()
         self.yt = ytdlp or YtDlp(settings=self.store.settings)
         self.fetch = fetch or self._fetch
+        s = self.store.settings()
+        if s.get("browser_cookies") and not s.get("signin_browser"):  # the old Brave switch
+            self.store.set_setting("signin_browser", "brave")
+            self.store.set_setting("browser_cookies", False)
 
     @staticmethod
     def _fetch(url, timeout=12):
@@ -383,6 +407,66 @@ class Tube:
                 t.join(20)
         out.sort(key=lambda v: v.get("published") or 0, reverse=True)
         return drop_shorts(out, self.store.settings().get("hide_shorts"))[:120]
+
+    def import_subscriptions(self):
+        """your YouTube account's subscriptions (through the browser you're signed in with), added here"""
+        browser = self.store.signin_browser()
+        if not browser:
+            raise ValueError("Choose the browser you're signed in to YouTube with first (Settings › YouTube account)")
+        try:
+            info = self.yt.extract("https://www.youtube.com/feed/channels", flat=True)
+        except Exception as e:
+            msg = str(e)
+            if sys.platform == "win32" and browser != "firefox":
+                raise ValueError("Windows locks the sign-in of Chrome, Edge and Brave: sign in to YouTube in "
+                                 "Firefox and choose Firefox, or import a Google Takeout file") from e
+            if "cookie" in msg.lower() or "browser" in msg.lower() or "could not find" in msg.lower():
+                raise ValueError(f"Couldn't read {browser.title()}'s YouTube sign-in. Is it installed, and are you "
+                                 "signed in on youtube.com there? (Close the browser and try again.)") from e
+            raise
+        channels = []
+        for e in (info or {}).get("entries") or []:
+            cid = e.get("channel_id") or e.get("id") or ""
+            if not re.fullmatch(r"UC[\w-]{22}", cid):
+                continue
+            thumbs = e.get("thumbnails") or []
+            avatar = (thumbs[-1].get("url") or "") if thumbs else ""
+            if avatar.startswith("//"):
+                avatar = "https:" + avatar
+            channels.append({"id": cid, "name": e.get("channel") or e.get("title") or cid, "avatar": avatar})
+        if not channels:
+            raise ValueError("YouTube didn't show any subscriptions: check you're signed in on youtube.com in "
+                             f"{browser.title()}")
+        added = self.store.add_subscriptions(channels)
+        self.store.set_setting("subs_synced", int(time.time()))
+        return {"found": len(channels), "added": added}
+
+    def import_takeout(self, path):
+        """subscriptions.csv from Google Takeout (YouTube and YouTube Music › subscriptions)"""
+        import csv
+        text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
+        channels = []
+        for row in csv.reader(text.splitlines()):
+            cid = next((c.strip() for c in row if re.fullmatch(r"UC[\w-]{22}", c.strip())), "")
+            if not cid:
+                continue
+            others = [c.strip() for c in row if c.strip() and c.strip() != cid and not c.strip().startswith("http")]
+            channels.append({"id": cid, "name": others[-1] if others else cid})
+        if not channels:
+            raise ValueError("That file has no channels: choose subscriptions.csv from your Google Takeout")
+        return {"found": len(channels), "added": self.store.add_subscriptions(channels)}
+
+    def sync_subscriptions(self, max_age=24 * 3600):
+        """once a day, bring in channels you subscribed to on YouTube since (signed in through a browser)"""
+        if not self.store.signin_browser():
+            return None
+        if time.time() - (self.store.settings().get("subs_synced") or 0) < max_age:
+            return None
+        try:
+            return self.import_subscriptions()
+        except Exception:
+            self.store.set_setting("subs_synced", int(time.time()))  # try again tomorrow
+            return None
 
     def home(self):
         """subscriptions first; with none yet, what's trending"""
