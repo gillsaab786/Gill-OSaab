@@ -17,6 +17,11 @@ Qt Quick via Quickshell. Runs on the Gill(OS) Core image (minimal Fedora bootc).
 
 ## Next up (asked by Jas, do these first)
 
+- **Now Feed+** (Jas's app, private repo gillsaab786/Now-feed): not in the public image (it carries his
+  set-up). `gosaab-nowfeed` + now-feed-plus.desktop install it on first start: GitHub token
+  (~/.config/now-feed-plus/github-token, daily update check from the repo's releases) or the downloaded
+  now-feed-plus-linux-x64.tar.gz; libsecret + jsoncpp in common.yml. Tested: tests/test_nowfeed.py.
+  To do: try it on the GPD.
 - **GlassTube** (YouTube app, Liquid Glass; from the YouTube Plus IPA's feature list): PySide6 + QML,
   libmpv drawn in Qt Quick (basic render loop: libmpv calls back into Python while drawing), yt-dlp
   (kept current from its releases, SHA-256 checked; switch in its Settings), Node.js for YouTube's player code.

@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Now Feed+ on Gill(OS): starts it, installing or updating it first.
+
+Now Feed+ lives in a private repository (it carries Jas's own set-up), so it
+is not inside the public Gill(OS) image; this launcher brings it in:
+  - with a GitHub token (read access to gillsaab786/Now-feed) saved in
+    ~/.config/now-feed-plus/github-token: downloads the newest Linux build,
+    and looks for a newer one once a day;
+  - without one: installs from now-feed-plus-linux-x64.tar.gz in Downloads
+    (from the repository's Releases page), or asks for the token or the file.
+
+  gosaab-nowfeed                 start it (install or update first if needed)
+  gosaab-nowfeed --token TOKEN   save a token, then install the newest build
+  gosaab-nowfeed --file PATH     install from a downloaded .tar.gz
+  gosaab-nowfeed --update        look for a newer build now
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, "/usr/libexec/gill-osaab")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "../libexec/gill-osaab"))
+from gosaab_common import log, notify  # noqa: E402
+
+REPO = "gillsaab786/Now-feed"
+ASSET = "now-feed-plus-linux-x64.tar.gz"
+RELEASES = f"https://github.com/{REPO}/releases"
+HOME = Path.home()
+DATA = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share"))
+CONF = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "now-feed-plus"
+APP = DATA / "now-feed-plus"
+BIN = APP / "now-feed-plus"
+TOKEN = CONF / "github-token"
+STAMP = CONF / "installed-release"
+CHECKED = CONF / "last-update-check"
+
+
+def token():
+    try:
+        return TOKEN.read_text().strip()
+    except OSError:
+        return ""
+
+
+def save_token(t):
+    CONF.mkdir(parents=True, exist_ok=True)
+    TOKEN.write_text(t.strip() + "\n")
+    os.chmod(TOKEN, 0o600)
+
+
+def _api(url, tok, accept="application/vnd.github+json"):
+    req = urllib.request.Request(url, headers={
+        "Authorization": f"Bearer {tok}", "Accept": accept, "User-Agent": "gill-osaab",
+        "X-GitHub-Api-Version": "2022-11-28"})
+    return urllib.request.urlopen(req, timeout=60)
+
+
+def newest_release(tok):
+    """(release name, asset API url) of the newest release with the Linux build, or None."""
+    with _api(f"https://api.github.com/repos/{REPO}/releases?per_page=20", tok) as r:
+        releases = json.load(r)
+    # Builds from main first; a test build only when there's nothing else.
+    for want_pre in (False, True):
+        for rel in releases:
+            if rel.get("draft") or bool(rel.get("prerelease")) != want_pre:
+                continue
+            for a in rel.get("assets", []):
+                if a.get("name") == ASSET:
+                    return rel.get("tag_name", ""), a["url"]
+    return None
+
+
+def install_tar(path, release=""):
+    """Unpacks the Linux build into ~/.local/share/now-feed-plus and adds it to the apps menu."""
+    with tempfile.TemporaryDirectory() as tmp:
+        with tarfile.open(path) as tar:
+            for m in tar.getmembers():
+                if m.name.startswith("/") or ".." in Path(m.name).parts:
+                    raise ValueError(f"unsafe path in the archive: {m.name}")
+                if (m.issym() or m.islnk()) and (m.linkname.startswith("/") or ".." in Path(m.linkname).parts):
+                    raise ValueError(f"unsafe link in the archive: {m.name}")
+            tar.extractall(tmp, filter="data")
+        roots = [p for p in Path(tmp).iterdir() if p.is_dir()]
+        src = roots[0] if len(roots) == 1 and not (Path(tmp) / "now-feed-plus").exists() else Path(tmp)
+        if not (src / "now-feed-plus").exists():
+            raise ValueError("that file isn't the Now Feed+ Linux build")
+        new = APP.with_name("now-feed-plus.new")
+        shutil.rmtree(new, ignore_errors=True)
+        shutil.copytree(src, new, symlinks=True)
+        shutil.rmtree(APP, ignore_errors=True)
+        new.rename(APP)
+    BIN.chmod(0o755)
+    icons = DATA / "icons/hicolor/512x512/apps"
+    icons.mkdir(parents=True, exist_ok=True)
+    if (APP / "now-feed-plus.png").exists():
+        shutil.copy(APP / "now-feed-plus.png", icons / "now-feed-plus.png")
+    CONF.mkdir(parents=True, exist_ok=True)
+    STAMP.write_text(release + "\n")
+    log("nowfeed", f"installed {release or path}")
+
+
+def update(force=False, quiet=True):
+    """Downloads a newer build when there is one (token needed). True when installed."""
+    tok = token()
+    if not tok:
+        return False
+    if not force and BIN.exists():
+        try:
+            if time.time() - CHECKED.stat().st_mtime < 24 * 3600:
+                return False
+        except OSError:
+            pass
+    CONF.mkdir(parents=True, exist_ok=True)
+    CHECKED.touch()
+    try:
+        found = newest_release(tok)
+    except Exception as e:  # offline, token refused…
+        if not quiet:
+            notify("Now Feed+", f"Couldn't reach GitHub: {e}", "critical")
+        return False
+    if not found:
+        if not quiet:
+            notify("Now Feed+", "No Linux build in the releases yet.")
+        return False
+    tag, url = found
+    have = STAMP.read_text().strip() if STAMP.exists() else ""
+    if have == tag and BIN.exists():
+        return False
+    notify("Now Feed+", "Downloading the newest version…")
+    with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as f:
+        tmp = f.name
+    try:
+        with _api(url, tok, accept="application/octet-stream") as r, open(tmp, "wb") as out:
+            shutil.copyfileobj(r, out)
+        install_tar(tmp, tag)
+    finally:
+        os.unlink(tmp)
+    return True
+
+
+def downloaded():
+    """The newest now-feed-plus-linux-x64*.tar.gz in Downloads, if any."""
+    found = sorted((HOME / "Downloads").glob("now-feed-plus-linux-x64*.tar.gz"), key=lambda p: p.stat().st_mtime)
+    return found[-1] if found else None
+
+
+def ask():
+    """First start with nothing to install from: asks for a token or the file."""
+    try:
+        from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
+    except ImportError:
+        subprocess.Popen(["xdg-open", RELEASES])
+        notify("Now Feed+", f"Download {ASSET} from the Releases page, then open Now Feed+ again.")
+        return
+    app = QApplication.instance() or QApplication(sys.argv)
+    box = QMessageBox()
+    box.setWindowTitle("Now Feed+")
+    box.setText("Now Feed+ isn't installed yet.")
+    box.setInformativeText(
+        "It comes from your private GitHub repository. Paste a GitHub token (read access to Now-feed) and it "
+        "installs and keeps itself up to date, or choose the downloaded " + ASSET + ".")
+    use_token = box.addButton("Paste a token", QMessageBox.AcceptRole)
+    use_file = box.addButton("Choose the file", QMessageBox.ActionRole)
+    use_web = box.addButton("Open Releases page", QMessageBox.HelpRole)
+    box.addButton(QMessageBox.Cancel)
+    box.exec()
+    clicked = box.clickedButton()
+    if clicked == use_token:
+        t, ok = QInputDialog.getText(None, "Now Feed+", "GitHub token:")
+        if ok and t.strip():
+            save_token(t)
+            if update(force=True, quiet=False):
+                start()
+    elif clicked == use_file:
+        path, _ = QFileDialog.getOpenFileName(None, "Now Feed+ Linux build", str(HOME / "Downloads"), "*.tar.gz")
+        if path:
+            install_tar(path)
+            start()
+    elif clicked == use_web:
+        subprocess.Popen(["xdg-open", RELEASES])
+
+
+def start():
+    os.execv(str(BIN), [str(BIN)])
+
+
+def main(argv):
+    if len(argv) > 2 and argv[1] == "--token":
+        save_token(argv[2])
+        update(force=True, quiet=False)
+        return 0
+    if len(argv) > 2 and argv[1] == "--file":
+        install_tar(argv[2])
+        notify("Now Feed+", "Installed.")
+        return 0
+    if len(argv) > 1 and argv[1] == "--update":
+        if not update(force=True, quiet=False):
+            notify("Now Feed+", "Already the newest version." if token() else "Add a token first: gosaab-nowfeed --token …")
+        return 0
+    if not BIN.exists():
+        if not update(force=True, quiet=False):
+            f = downloaded()
+            if f:
+                install_tar(f)
+            else:
+                ask()
+                return 0
+    else:
+        try:
+            update()
+        except Exception as e:
+            log("nowfeed", f"update skipped: {e}")
+    if BIN.exists():
+        start()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

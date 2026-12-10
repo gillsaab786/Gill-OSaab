@@ -22,6 +22,9 @@ modules:
         - python3-gobject
         - fwupd
         - pciutils
+        # Now Feed+ (installed by gosaab-nowfeed): its key store and settings file
+        - libsecret
+        - jsoncpp
 
   # Enables Gill(OS) services, disables stock updaters, refreshes app/MIME databases
   - type: script

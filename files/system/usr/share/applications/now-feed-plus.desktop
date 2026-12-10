@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Now Feed+
+GenericName=Video feed and alerts
+Comment=New videos from the people you follow, trades, housing and whale alerts (installs on first start)
+Exec=gosaab-nowfeed
+Icon=now-feed-plus
+Terminal=false
+Categories=Network;AudioVideo;Finance;
+Keywords=youtube;feed;videos;trades;alerts;housing;
+StartupWMClass=now-feed-plus
