@@ -32,6 +32,9 @@ if ! ldconfig -p 2>/dev/null | grep -q 'libmpv\.so'; then
   echo "  Fedora:                  sudo dnf install mpv-libs"
   echo "  Arch:                    sudo pacman -S mpv"
 fi
+if ! command -v ffmpeg >/dev/null; then
+  echo "  For downloads in the best quality, also install ffmpeg (sudo apt install ffmpeg / sudo dnf install ffmpeg-free)."
+fi
 if ! ldconfig -p 2>/dev/null | grep -q 'libxcb-cursor\.so'; then
   echo "  (If it doesn't open on an X11 desktop: sudo apt install libxcb-cursor0, or your system's libxcb-cursor.)"
 fi

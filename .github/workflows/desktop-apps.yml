@@ -45,6 +45,24 @@ jobs:
           flutter pub get
           flutter build windows --release 2>&1 | tail -20
           test -f build/windows/x64/runner/Release/TorrentSearchEngine.exe
+      - name: Screenshot (the app running on Windows)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "build\windows\x64\runner\Release\TorrentSearchEngine.exe" -PassThru
+          Start-Sleep -Seconds 20
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          New-Item -ItemType Directory -Force ..\..\shots | Out-Null
+          $bmp.Save("..\..\shots\torrent-windows.png")
+          if ($p.HasExited) { "exited: $($p.ExitCode)" } else { Stop-Process -Id $p.Id -Force; "was running" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: torrent-windows-shots
+          path: shots
       - name: Package
         run: |
           mkdir -p ../../dist pkg
@@ -150,7 +168,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libmpv1 xvfb libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
             libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
-            libegl1 libgl1-mesa-dri >/dev/null
+            libegl1 libgl1-mesa-dri ffmpeg >/dev/null
           pip install -q PySide6-Essentials yt-dlp pyinstaller pillow
       - name: deno, ffmpeg
         run: python packaging/desktop-apps/fetch_tools.py linux /tmp/gt-extra
@@ -161,13 +179,13 @@ jobs:
             --paths "$GT" --hidden-import app --hidden-import tube_core --hidden-import mpv --hidden-import PySide6.QtSvg \
             --collect-submodules yt_dlp --collect-data yt_dlp \
             --add-data "$GT/qml:qml" --add-data "$GT/glasstube.svg:." \
-            --add-data "/tmp/gt-extra/tools:tools" \
+            --add-binary "/tmp/gt-extra/tools/*:tools" \
             --distpath /tmp/gt-dist --workpath /tmp/gt-work packaging/desktop-apps/glasstube_main.py 2>&1 | grep -E "ERROR|completed successfully" || true
           test -x /tmp/gt-dist/GlassTube/GlassTube
       - name: Screenshot tour (made-up videos)
         run: |
           mkdir -p shots /tmp/fake
-          /tmp/gt-extra/tools/bin/ffmpeg -loglevel error -f lavfi -i testsrc=size=1280x720:rate=30 -t 20 -c:v libvpx-vp9 -deadline realtime -b:v 1M /tmp/t.webm
+          ffmpeg -loglevel error -f lavfi -i testsrc=size=1280x720:rate=30 -t 20 -c:v libvpx-vp9 -deadline realtime -b:v 1M /tmp/t.webm
           export GLASSTUBE_AO=null GLASSTUBE_FAKE="$PWD/tests/glasstube_fake.py" GLASSTUBE_FAKE_VIDEO=/tmp/t.webm \
             GLASSTUBE_FAKE_DIR=/tmp/fake GLASSTUBE_SHOTS="$PWD/shots" HOME=/tmp/home
           mkdir -p /tmp/home
@@ -195,13 +213,13 @@ jobs:
 
   shots:
     # The screenshot tours, on the desktop-apps-shots branch (to look at without downloading artifacts)
-    needs: [glasstube-windows, glasstube-linux]
+    needs: [glasstube-windows, glasstube-linux, torrent-windows]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: glasstube-*-shots
+          pattern: "*-shots"
           path: shots
       - name: Publish
         run: |
