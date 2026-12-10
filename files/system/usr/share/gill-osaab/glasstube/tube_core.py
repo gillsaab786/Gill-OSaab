@@ -17,8 +17,12 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HOME = Path.home()
-DATA = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "glasstube"
-CONF = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "glasstube"
+if sys.platform == "win32":  # Windows: AppData, where Windows apps keep theirs
+    DATA = Path(os.environ.get("LOCALAPPDATA", HOME / "AppData/Local")) / "GlassTube"
+    CONF = Path(os.environ.get("APPDATA", HOME / "AppData/Roaming")) / "GlassTube"
+else:
+    DATA = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share")) / "glasstube"
+    CONF = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "glasstube"
 UA = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
 YTDLP_URL = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 YTDLP_SUMS = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS"

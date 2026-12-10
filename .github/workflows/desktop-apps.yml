@@ -1,0 +1,215 @@
+name: desktop-apps
+# GlassTube and Torrent Search Engine for Windows and Linux (outside Gill(OS), which builds them into
+# its images). Each push that changes them makes a release: apps-<run>.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/torrent-search/**"
+      - "files/system/usr/share/gill-osaab/glasstube/**"
+      - "packaging/desktop-apps/**"
+      - ".github/workflows/desktop-apps.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  torrent-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/torrent-search
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Windows runner
+        run: |
+          pip install -q pillow
+          flutter create --platforms=windows --project-name seedfinder --org org.gillosaab . >/dev/null
+          rm -f test/widget_test.dart 2>/dev/null || true
+          python gill/windows_setup.py .
+      - name: Build
+        run: |
+          flutter pub get
+          flutter build windows --release 2>&1 | tail -20
+          test -f build/windows/x64/runner/Release/TorrentSearchEngine.exe
+      - name: Package
+        run: |
+          mkdir -p ../../dist pkg
+          rm -rf "pkg/Torrent Search Engine"; cp -r build/windows/x64/runner/Release "pkg/Torrent Search Engine"
+          cd pkg && 7z a -tzip -mx=9 ../../../dist/torrent-search-engine-windows-x64.zip "Torrent Search Engine" >/dev/null
+          ls -l ../../../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: torrent-windows
+          path: dist/*.zip
+
+  torrent-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build (same as Gill(OS) Core)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev >/dev/null
+          sh apps/torrent-search/gill/build.sh apps/torrent-search "/tmp/Torrent Search Engine"
+      - name: Package
+        run: |
+          D="/tmp/Torrent Search Engine"
+          cp packaging/desktop-apps/install-torrent-search.sh "$D/install-linux.sh"
+          cp apps/torrent-search/assets/icon.png "$D/torrent-search-engine.png"
+          mkdir -p dist
+          tar -C /tmp -czf dist/torrent-search-engine-linux-x64.tar.gz "Torrent Search Engine"
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: torrent-linux
+          path: dist/*.tar.gz
+
+  glasstube-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GT: files/system/usr/share/gill-osaab/glasstube
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python parts
+        run: pip install -q PySide6-Essentials yt-dlp pyinstaller pillow
+      - name: libmpv, deno, ffmpeg
+        run: python packaging/desktop-apps/fetch_tools.py windows extra
+      - name: Build
+        run: |
+          python packaging/desktop-apps/make_icon.py "$GT/glasstube.svg" icon
+          pyinstaller --noconfirm --clean --windowed --name GlassTube --icon icon/glasstube.ico \
+            --paths "$GT" --hidden-import app --hidden-import tube_core --hidden-import mpv --hidden-import PySide6.QtSvg \
+            --collect-submodules yt_dlp --collect-data yt_dlp \
+            --add-data "$GT/qml;qml" --add-data "$GT/glasstube.svg;." \
+            --add-binary "extra/libmpv-2.dll;." --add-binary "extra/tools/*;tools" \
+            --distpath gtdist --workpath gtwork packaging/desktop-apps/glasstube_main.py 2>&1 | grep -E "ERROR|completed successfully" || true
+          test -f gtdist/GlassTube/GlassTube.exe
+      - name: Screenshot tour (made-up videos, software OpenGL)
+        run: |
+          mkdir -p shots fake
+          extra/tools/ffmpeg.exe -loglevel error -f lavfi -i testsrc=size=1280x720:rate=30 -t 20 -c:v libvpx-vp9 -deadline realtime -b:v 1M t.webm
+          export QT_OPENGL=software GLASSTUBE_AO=null GLASSTUBE_FAKE="$(cygpath -w "$PWD/tests/glasstube_fake.py")" \
+            GLASSTUBE_FAKE_VIDEO="$(cygpath -w "$PWD/t.webm")" GLASSTUBE_FAKE_DIR="$(cygpath -w "$PWD/fake")" \
+            GLASSTUBE_SHOTS="$(cygpath -w "$PWD/shots")"
+          timeout 150 gtdist/GlassTube/GlassTube.exe > shots/tour.log 2>&1 || echo "exit $?"
+          grep -E "SHOT|Error|error|Traceback" shots/tour.log | head -30 || true
+          n=$(ls shots/*.png 2>/dev/null | wc -l); echo "screenshots: $n"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: glasstube-windows-shots
+          path: shots
+      - name: Package
+        run: |
+          cp packaging/desktop-apps/THIRD-PARTY.txt gtdist/GlassTube/
+          mkdir -p dist
+          cd gtdist && 7z a -tzip -mx=7 ../dist/glasstube-windows-x64.zip GlassTube >/dev/null
+          ls -l ../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glasstube-windows
+          path: dist/*.zip
+
+  glasstube-linux:
+    runs-on: ubuntu-22.04
+    env:
+      GT: files/system/usr/share/gill-osaab/glasstube
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python parts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libmpv1 xvfb libxcb-cursor0 libxkbcommon-x11-0 libegl1 libgl1-mesa-dri >/dev/null
+          pip install -q PySide6-Essentials yt-dlp pyinstaller pillow
+      - name: deno, ffmpeg
+        run: python packaging/desktop-apps/fetch_tools.py linux /tmp/gt-extra
+      - name: Build
+        run: |
+          python packaging/desktop-apps/make_icon.py "$GT/glasstube.svg" /tmp/gt-icon
+          pyinstaller --noconfirm --clean --windowed --name GlassTube \
+            --paths "$GT" --hidden-import app --hidden-import tube_core --hidden-import mpv --hidden-import PySide6.QtSvg \
+            --collect-submodules yt_dlp --collect-data yt_dlp \
+            --add-data "$GT/qml:qml" --add-data "$GT/glasstube.svg:." \
+            --add-binary "/tmp/gt-extra/tools/*:tools" \
+            --distpath /tmp/gt-dist --workpath /tmp/gt-work packaging/desktop-apps/glasstube_main.py 2>&1 | grep -E "ERROR|completed successfully" || true
+          test -x /tmp/gt-dist/GlassTube/GlassTube
+      - name: Screenshot tour (made-up videos)
+        run: |
+          mkdir -p shots /tmp/fake
+          /tmp/gt-extra/tools/ffmpeg -loglevel error -f lavfi -i testsrc=size=1280x720:rate=30 -t 20 -c:v libvpx-vp9 -deadline realtime -b:v 1M /tmp/t.webm
+          export GLASSTUBE_AO=null GLASSTUBE_FAKE="$PWD/tests/glasstube_fake.py" GLASSTUBE_FAKE_VIDEO=/tmp/t.webm \
+            GLASSTUBE_FAKE_DIR=/tmp/fake GLASSTUBE_SHOTS="$PWD/shots" HOME=/tmp/home
+          mkdir -p /tmp/home
+          timeout 150 xvfb-run -a -s "-screen 0 1400x900x24" /tmp/gt-dist/GlassTube/GlassTube > shots/tour.log 2>&1 || echo "exit $?"
+          grep -E "SHOT|Error|error|Traceback" shots/tour.log | grep -v "ALSA\|VDPAU\|libcuda" | head -30 || true
+          n=$(ls shots/*.png 2>/dev/null | wc -l); echo "screenshots: $n"; [ "$n" -ge 10 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: glasstube-linux-shots
+          path: shots
+      - name: Package
+        run: |
+          D=/tmp/gt-dist/GlassTube
+          cp packaging/desktop-apps/install-glasstube.sh "$D/install-linux.sh"
+          cp /tmp/gt-icon/glasstube.png "$D/glasstube.png"
+          cp packaging/desktop-apps/THIRD-PARTY.txt "$D/"
+          mkdir -p dist
+          tar -C /tmp/gt-dist -czf dist/glasstube-linux-x64.tar.gz GlassTube
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glasstube-linux
+          path: dist/*.tar.gz
+
+  release:
+    needs: [torrent-windows, torrent-linux, glasstube-windows, glasstube-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: ls -l dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apps-${{ github.run_number }}
+          name: GlassTube and Torrent Search Engine for Windows and Linux (${{ github.run_number }})
+          make_latest: false
+          body: |
+            **Windows:** unzip, then open `GlassTube.exe` or `TorrentSearchEngine.exe` inside the folder.
+            **Linux:** extract, then run `install-linux.sh` in the folder (adds it to your apps menu).
+            GlassTube on Linux needs mpv's library: Ubuntu `sudo apt install libmpv2`, Fedora `sudo dnf install mpv-libs`.
+            Gill(OS) already has both apps built in (Torrent Search Engine: Core edition).
+          files: |
+            dist/*.zip
+            dist/*.tar.gz

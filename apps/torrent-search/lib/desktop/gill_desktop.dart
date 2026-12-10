@@ -7,6 +7,7 @@
 //    every other Gill(OS) window; they grow for fingers after the screen is touched.
 //  - The accent colour (and AMOLED black) follow Gill(OS) Settings > Appearance, live.
 //  - Keyboard: Ctrl+F or / to search, Ctrl+1/2/3 to switch, Esc to leave the search field.
+//  - On Windows: Windows' own title bar and buttons, and the app's colour from its Settings.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -35,6 +36,20 @@ class GillSystem extends ChangeNotifier {
   File get _file => File('${Platform.environment['HOME'] ?? ''}/.config/gill-osaab/appearance.json');
 
   void start() {
+    if (Platform.isWindows) {
+      // No Gill(OS) settings here: the colour chosen in the app's Settings > Appearance.
+      void follow() {
+        final c = accents[store.accentIndex.clamp(0, accents.length - 1)].color;
+        if (c != accent) {
+          accent = c;
+          notifyListeners();
+        }
+      }
+
+      follow();
+      store.addListener(follow);
+      return;
+    }
     _read();
     _timer ??= Timer.periodic(const Duration(seconds: 2), (_) => _read());
   }
@@ -471,6 +486,8 @@ class _TitleBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Windows draws its own title bar and buttons above the app.
+    if (Platform.isWindows) return const SizedBox(height: 14);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onPanStart: (_) => GillWindow.call('startDrag'),

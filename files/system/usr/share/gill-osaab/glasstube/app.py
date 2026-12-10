@@ -12,13 +12,21 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import (QObject, QStandardPaths, QTimer, QUrl, Property, Qt, Signal, Slot)
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkDiskCache
 from PySide6.QtQml import QQmlApplicationEngine, QQmlNetworkAccessManagerFactory, qmlRegisterType
 from PySide6.QtQuick import QQuickFramebufferObject, QQuickWindow, QSGRendererInterface
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+# The Windows and Linux downloads (not Gill(OS), which has these as packages) carry libmpv, a
+# JavaScript runtime for YouTube (deno) and ffmpeg inside the app: make them findable first.
+if getattr(sys, "frozen", False):
+    _BUNDLE = Path(getattr(sys, "_MEIPASS", HERE))
+    os.environ["PATH"] = os.pathsep.join([str(_BUNDLE), str(_BUNDLE / "tools"), os.environ.get("PATH", "")])
+    if hasattr(os, "add_dll_directory"):
+        os.add_dll_directory(str(_BUNDLE))
+WINDOWS = sys.platform == "win32"
 import tube_core  # noqa: E402
 
 try:
@@ -145,12 +153,13 @@ class Player(QObject):
             return
         locale.setlocale(locale.LC_NUMERIC, "C")  # libmpv refuses to start otherwise
         s = store.settings()
-        software = not any(Path("/dev/dri").glob("renderD*")) if Path("/dev/dri").exists() else True
+        software = sys.platform.startswith("linux") and (
+            not any(Path("/dev/dri").glob("renderD*")) if Path("/dev/dri").exists() else True)
         self.mpv = mpv.MPV(vo="libmpv", hwdec="auto-safe", ytdl=False, keep_open="yes", idle="yes",
                            cache="yes", demuxer_max_bytes="150MiB", demuxer_readahead_secs=30,
                            user_agent=tube_core.UA, audio_client_name="GlassTube",
                            sub_auto="no", volume_max=130, speed=float(s.get("speed", 1.0)),
-                           ao=os.environ.get("GLASSTUBE_AO", "pipewire,pulse,alsa,"))
+                           ao=os.environ.get("GLASSTUBE_AO", "wasapi," if WINDOWS else "pipewire,pulse,alsa,"))
         if software:  # no GPU (a VM): the fancy scalers draw garbage on the software renderer
             for k in ("scale", "dscale", "cscale"):
                 self.mpv[k] = "bilinear"
@@ -394,6 +403,9 @@ class Tube(QObject):
 
     @Slot(str)
     def openUrl(self, url):
+        if not sys.platform.startswith("linux"):  # Windows: the default browser / Explorer
+            QDesktopServices.openUrl(QUrl(url))
+            return
         subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     @Slot(str)
@@ -602,7 +614,7 @@ def main(argv=None):
     app = QGuiApplication(argv)
     app.setApplicationName("GlassTube")
     app.setOrganizationName("gill-osaab")
-    app.setWindowIcon(QIcon.fromTheme("glasstube"))
+    app.setWindowIcon(QIcon.fromTheme("glasstube", QIcon(str(HERE / "glasstube.svg"))))
 
     store = tube_core.Store()
     core = tube_core.Tube(store)

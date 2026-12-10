@@ -17,6 +17,10 @@ Qt Quick via Quickshell. Runs on the Gill(OS) Core image (minimal Fedora bootc).
 
 ## Next up (asked by Jas, do these first)
 
+- **GlassTube + Torrent Search Engine for Windows and other Linux**: desktop-apps.yml builds both
+  (PyInstaller + libmpv/deno/ffmpeg for GlassTube; Flutter for Torrent) and releases apps-<run>.
+  Windows: Torrent uses the desktop (sidebar) layout with Windows' own title bar and its own colour;
+  GlassTube keeps data in AppData, plays through WASAPI. CI takes a screenshot tour of both GlassTube builds.
 - **Now Feed+** (Jas's app, private repo gillsaab786/Now-feed): not in the public image (it carries his
   set-up). `gosaab-nowfeed` + now-feed-plus.desktop install it on first start: GitHub token
   (~/.config/now-feed-plus/github-token, daily update check from the repo's releases) or the downloaded

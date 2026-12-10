@@ -19,8 +19,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await store.load();
   await CloudflareSession.instance.load();
-  if (Platform.isLinux) {
-    // Gill(OS): desktop/handheld layout with Liquid Glass and the system's accent colour
+  if (Platform.isLinux || Platform.isWindows) {
+    // Gill(OS) and Windows: desktop/handheld layout with Liquid Glass (on Gill(OS), the system's accent colour)
     GillSystem.instance.start();
     runApp(const GillDesktopApp());
     return;

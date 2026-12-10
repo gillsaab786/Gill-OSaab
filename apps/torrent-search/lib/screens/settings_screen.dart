@@ -114,8 +114,10 @@ class SettingsScreen extends StatelessWidget {
             // Gill(OS): the colour follows Settings > Appearance, like every Gill(OS) app
             if (!Platform.isLinux) IosSection(
               header: 'Appearance',
-              footer: 'One colour tints the whole app. With Match app icon on, the '
-                  'home-screen icon changes too — iOS will confirm the change.',
+              footer: Platform.isIOS
+                  ? 'One colour tints the whole app. With Match app icon on, the '
+                      'home-screen icon changes too — iOS will confirm the change.'
+                  : 'One colour tints the whole app.',
               children: [
                 AccentPicker(
                   selected: store.accentIndex,
@@ -124,7 +126,7 @@ class SettingsScreen extends StatelessWidget {
                     if (store.matchIcon) await applyAppIcon(accents[i]);
                   },
                 ),
-                IosRow(
+                if (Platform.isIOS) IosRow(
                   title: 'Match app icon',
                   trailing: IosSwitch(
                     value: store.matchIcon,
