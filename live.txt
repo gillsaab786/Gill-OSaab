@@ -1,0 +1,12 @@
+ERROR: [youtube] jNQXAC9IVRw: Failed to extract any player response; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. Confirm you are on the latest version using  yt-dlp -U
+ERROR: [youtube] jNQXAC9IVRw: Failed to extract any player response; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. Confirm you are on the latest version using  yt-dlp -U
+fetched newest yt-dlp: True
+yt-dlp 2026.12.06
+PASS search (0.9s): ["First Images from NASA's Nancy Grace Rom", 'Nancy Grace Roman Space Telescope Launch', "Nancy Grace Roman Just Released it's Fir", 'U.S. Spacewalk 99', 'Trooper Arrests SOBER NASA Engineer for ']
+PASS channel feed (0.1s): 15
+FAIL video: ERROR: [youtube] jNQXAC9IVRw: Failed to extract any player response; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. Confirm you are on the latest version using  yt-dlp -U
+PASS related (0.7s): 18
+PASS sponsorblock (0.3s): []
+PASS dislikes (0.2s): {'likes': 20176874, 'dislikes': 453422}
+FAIL download: ERROR: [youtube] jNQXAC9IVRw: Failed to extract any player response; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. Confirm you a
+LIVE 2 failed
