@@ -16,7 +16,7 @@ Item {
         var args = kind === "search" ? [query] : kind === "explore" ? [App.topic] : []
         if (kind === "subs" && tube.subscriptions().length === 0) {
             loading = false; videos = []
-            error = "Subscribe to channels and their newest videos show up here. To bring in your YouTube subscriptions: Settings › YouTube account."
+            error = "Subscribe to channels and their newest videos show up here. To bring in your YouTube subscriptions, sign in with Google: Settings › YouTube account."
             return
         }
         var mine = App.call(method, args, function (ok, data) {

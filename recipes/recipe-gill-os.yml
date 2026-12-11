@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
+# Gill(OS) on Bazzite, for handhelds (GPD, ROG Ally, Legion Go, Steam Deck): boots into Steam Game Mode.
+# Bazzite as it is, plus GlassTube and a Mac-style GNOME. Published to ghcr.io/<owner>/gill-os
+name: gill-os
+description: Gill(OS) — Bazzite with GlassTube and a Mac-style GNOME desktop.
+
+base-image: ghcr.io/ublue-os/bazzite-deck-gnome
+image-version: stable
+
+modules:
+  - from-file: gill-os.yml

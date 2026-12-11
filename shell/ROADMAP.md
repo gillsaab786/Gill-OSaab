@@ -15,6 +15,18 @@ Qt Quick via Quickshell. Runs on the Gill(OS) Core image (minimal Fedora bootc).
   set after the toplevel's initial commit; GitHub artifact downloads are blocked from the agent
   workspace, so use the ci-shots branch.
 
+## Gill(OS) on Bazzite (Dec 2026: replaces Gill(OS) Core)
+
+Jas found Core too buggy; Gill(OS) is now Bazzite as it is plus our additions (recipes/gill-os.yml):
+GlassTube, a Mac-style GNOME (Dock at the bottom via dash-to-dock, blur-my-shell, close/minimise/maximise
+on the left, dark), standard GNOME notifications (cleared one by one or all, like iOS; GlassTube's downloads
+are one notification each that updates in place), no custom gestures or genie animations.
+Images: ghcr.io/gillsaab786/gill-os (bazzite-deck-gnome: handhelds, Game Mode) and gill-os-desktop
+(bazzite-gnome). Install: official Bazzite ISO, then `sudo bootc switch ghcr.io/gillsaab786/gill-os:latest`.
+Workflow: gill-os.yml (build + check). GlassTube: "Sign in with Google" window (Qt WebEngine, signin.py),
+cookies saved for yt-dlp; signed in, Home shows your YouTube recommendations.
+To decide with Jas: retire the old Core/handheld/desktop builds in build.yml (still run on pushes to main).
+
 ## Next up (asked by Jas, do these first)
 
 - **GlassTube + Torrent Search Engine for Windows and other Linux**: desktop-apps.yml builds both

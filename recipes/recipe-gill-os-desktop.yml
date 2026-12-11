@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://schema.blue-build.org/recipe-v1.json
+# Gill(OS) on Bazzite, for desktop PCs and laptops (AMD/Intel graphics).
+# Bazzite as it is, plus GlassTube and a Mac-style GNOME. Published to ghcr.io/<owner>/gill-os-desktop
+name: gill-os-desktop
+description: Gill(OS) — Bazzite with GlassTube and a Mac-style GNOME desktop.
+
+base-image: ghcr.io/ublue-os/bazzite-gnome
+image-version: stable
+
+modules:
+  - from-file: gill-os.yml

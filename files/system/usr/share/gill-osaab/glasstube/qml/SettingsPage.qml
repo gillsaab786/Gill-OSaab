@@ -22,7 +22,7 @@ Flickable {
                   (data.found > data.added ? " (" + (data.found - data.added) + " were already here)" : ""))
     }
     function importSubs() {
-        if (!s.signin_browser) { App.toast("Choose the browser you're signed in to YouTube with first"); return }
+        if (!s.signin_browser && !tube.signedIn) { App.toast("Sign in with Google first"); return }
         importing = true
         App.call("import_subscriptions", [], function (ok, data) { f.imported(ok, data, "your YouTube account") })
     }
@@ -77,7 +77,16 @@ Flickable {
         spacing: 22
         Group {
             title: "YouTube account"
+            Row_ {
+                visible: tube.canSignIn
+                title: tube.signedIn ? "Signed in with Google" : "Sign in with Google"
+                detail: tube.signedIn ? "Your recommendations, subscriptions and age-restricted videos work"
+                                      : "Opens Google's sign-in page in a small window; GlassTube never sees your password"
+                GlassButton { text: tube.signedIn ? "Sign out" : "Sign in"; icon: tube.signedIn ? "close" : "subs"; size: 34
+                              accent: !tube.signedIn; onClicked: tube.signedIn ? tube.signOut() : tube.signIn() }
+            }
             Choice {
+                visible: !tube.signedIn
                 title: "Signed in through"
                 detail: f.windows ? "Sign in on youtube.com in Firefox first (Windows locks Chrome's, Edge's and Brave's)"
                                   : "Sign in on youtube.com in that browser first"
@@ -87,10 +96,11 @@ Flickable {
             }
             Row_ {
                 title: "Your YouTube subscriptions"
-                detail: f.subsCount + " channels here" + (f.s.signin_browser ? " · new ones on YouTube come in daily" : "")
+                detail: f.subsCount + " channels here" + (f.s.signin_browser || tube.signedIn ? " · new ones on YouTube come in daily" : "")
                 GlassButton { text: f.importing ? "Bringing in…" : "Bring in"; icon: "subs"; size: 34; enabled: !f.importing; onClicked: f.importSubs() }
             }
             Row_ {
+                visible: !tube.signedIn
                 title: "From Google Takeout"
                 detail: "No browser sign-in? takeout.google.com › YouTube › subscriptions.csv"
                 GlassButton { text: "Choose file"; icon: "folder"; size: 34; enabled: !f.importing; onClicked: takeout.open() }

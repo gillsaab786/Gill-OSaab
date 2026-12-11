@@ -13,6 +13,7 @@ from pathlib import Path
 
 from PySide6.QtCore import (QObject, QStandardPaths, QTimer, QUrl, Property, Qt, Signal, Slot)
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon
+from PySide6.QtWidgets import QApplication
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkDiskCache
 from PySide6.QtQml import QQmlApplicationEngine, QQmlNetworkAccessManagerFactory, qmlRegisterType
 from PySide6.QtQuick import QQuickFramebufferObject, QQuickWindow, QSGRendererInterface
@@ -29,6 +30,7 @@ if getattr(sys, "frozen", False):
         os.add_dll_directory(str(_BUNDLE))
 WINDOWS = sys.platform == "win32"
 import tube_core  # noqa: E402
+import signin  # noqa: E402  (Qt WebEngine has to be loaded before the app starts)
 
 try:
     import mpv  # python-mpv (needs libmpv)
@@ -435,6 +437,32 @@ class Tube(QObject):
     def volume(self, delta):
         return speaker.change(delta)
 
+    # ---- YouTube account: sign in with Google inside GlassTube
+    accountChanged = Signal()
+
+    @Property(bool, notify=accountChanged)
+    def signedIn(self):
+        return self.core.store.signed_in()
+
+    @Property(bool, constant=True)
+    def canSignIn(self):
+        return signin.AVAILABLE
+
+    @Slot()
+    def signIn(self):
+        self.signin.open()
+
+    @Slot()
+    def signOut(self):
+        self.signin.sign_out()
+
+    def _signed(self, ok, msg):
+        self.accountChanged.emit()
+        self.toast.emit(msg)
+        if ok:  # bring in your subscriptions straight away
+            self.core.store.set_setting("subs_synced", 0)
+            threading.Thread(target=self.core.sync_subscriptions, daemon=True).start()
+
     # ---- downloads
     @Slot(str, str, str, int)
     def download(self, vid, title, kind, quality):
@@ -442,11 +470,12 @@ class Tube(QObject):
         if key in self._active:
             return
         self._active[key] = True
-        act = f"glasstube-{vid}-{kind}"
-        name = title[:60]
-        activity("set", act, name, "active", "0", "Downloading")
-        self.toast.emit("Downloading… (see Downloads)")
-        last = [0.0]
+        name = title[:80]
+        what = "audio" if kind == "audio" else "video"
+        # one notification that updates in place: downloading 0…100 %, then done (clear it like on iPhone)
+        notes.show(key, f"Downloading {what}", name, pct=0)
+        self.toast.emit("Downloading… (see Notifications)")
+        last = [0.0, 0]
 
         def progress(pct, speed, eta):
             if time.time() - last[0] < 0.4:
@@ -454,15 +483,18 @@ class Tube(QObject):
             last[0] = time.time()
             detail = " · ".join(x for x in (speed, f"{eta} left" if eta and eta != "Unknown" else "") if x)
             self.downloadProgress.emit(vid, pct, detail)
-            activity("set", act, name, "active", str(int(pct)), detail or "Downloading")
+            if int(pct) // 10 > last[1]:  # every 10 %
+                last[1] = int(pct) // 10
+                notes.show(key, f"Downloading {what} · {int(pct)}%", name + (f"\n{detail}" if detail else ""), pct=pct)
 
         def done(ok, msg):
             self._active.pop(key, None)
-            activity("set", act, name, "done" if ok else "failed", "100" if ok else "0",
-                     "Saved to " + str(Path(msg).parent.name) if ok else msg)
             self.downloadDone.emit(vid, ok, msg)
             self.downloadsChanged.emit()
-            notify("Downloaded" if ok else "Download failed", title if ok else msg)
+            if ok:
+                notes.show(key, f"Downloaded {what}", f"{name}\nSaved in {Path(msg).parent}", finished=True)
+            else:
+                notes.show(key, "Download failed", f"{name}\n{msg}", finished=True)
 
         threading.Thread(target=self.core.download, args=(vid, title, kind, quality, progress, done),
                          daemon=True).start()
@@ -480,8 +512,7 @@ def plain(v):
 def friendly(e):
     msg = str(e).splitlines()[0] if str(e) else e.__class__.__name__
     if "Sign in to confirm" in msg or "not a bot" in msg:
-        return ("YouTube wants a sign-in check from this network. Sign in on youtube.com in your browser "
-                "(Firefox on Windows), then choose it in GlassTube's Settings › YouTube account.")
+        return ("YouTube wants you signed in from this network: Settings › YouTube account › Sign in with Google.")
     if "Private video" in msg:
         return "This video is private."
     if "unavailable" in msg.lower():
@@ -491,17 +522,38 @@ def friendly(e):
     return msg.replace("ERROR: ", "").replace("[youtube] ", "")[:240]
 
 
-def activity(*args):
-    exe = shutil.which("gosaab-activity")
-    if exe:
-        subprocess.Popen([exe, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+class Notifier:
+    """desktop notifications (they collect in the notification list, cleared one by one or all at once);
+    a download is one notification that updates in place"""
+
+    def __init__(self):
+        self.ids = {}
+        self.exe = shutil.which("notify-send")
+
+    def show(self, key, title, body, pct=None, finished=False):
+        if not self.exe:
+            return
+        args = [self.exe, "-a", "GlassTube", "-i", "glasstube", "--print-id"]
+        if key in self.ids:
+            args += ["--replace-id", self.ids[key]]
+        if pct is not None:  # progress bar where the desktop draws one; no sound or banner for each step
+            args += ["-u", "low", "-h", f"int:value:{int(pct)}", "-h", "boolean:transient:false"]
+        args += [title, body]
+        try:
+            out = subprocess.run(args, capture_output=True, text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return
+        if finished:
+            self.ids.pop(key, None)
+        elif out.isdigit():
+            self.ids[key] = out
+
+
+notes = Notifier()
 
 
 def notify(title, body):
-    exe = shutil.which("notify-send")
-    if exe:
-        subprocess.Popen([exe, "-a", "GlassTube", "-i", "glasstube", title, body],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    notes.show(None, title, body, finished=True)
 
 
 class _Level:
@@ -613,7 +665,8 @@ def main(argv=None):
     os.environ.setdefault("QSG_RENDER_LOOP", "basic")
     QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.OpenGL)  # libmpv draws with OpenGL
     QGuiApplication.setDesktopFileName("glasstube")
-    app = QGuiApplication(argv)
+    QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)  # the sign-in browser and the video share OpenGL
+    app = QApplication(argv)
     app.setApplicationName("GlassTube")
     app.setOrganizationName("gill-osaab")
     app.setWindowIcon(QIcon.fromTheme("glasstube", QIcon(str(HERE / "glasstube.svg"))))
@@ -634,6 +687,8 @@ def main(argv=None):
         threading.Thread(target=core.sync_subscriptions, daemon=True).start()
     player = Player(store)
     tube = Tube(core)
+    tube.signin = signin.SignIn(store, tube)
+    tube.signin.done.connect(tube._signed)
 
     qmlRegisterType(VideoSurface, "GlassTube", 1, 0, "VideoSurface")
     engine = QQmlApplicationEngine()

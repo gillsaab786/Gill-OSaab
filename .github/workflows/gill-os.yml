@@ -1,0 +1,61 @@
+name: build-gill-os
+on:
+  schedule:
+    - cron: "30 07 * * *" # daily, after Bazzite's own builds (picks up their fixes)
+  push:
+    branches: [main]
+    paths:
+      - "recipes/gill-os.yml"
+      - "recipes/recipe-gill-os*.yml"
+      - "files/gill-os/**"
+      - "files/scripts/gill-os-setup.sh"
+      - "files/system/usr/share/gill-osaab/glasstube/**"
+      - ".github/workflows/gill-os.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.recipe }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: [recipe-gill-os.yml, recipe-gill-os-desktop.yml]
+    steps:
+      - name: Build the image (Bazzite + Gill(OS))
+        uses: blue-build/github-action@v1.14
+        with:
+          recipe: ${{ matrix.recipe }}
+          cosign_private_key: ${{ secrets.SIGNING_SECRET }}
+          build_opts: "--no-sign"
+          registry_token: ${{ github.token }}
+          maximize_build_space: true
+
+  check:
+    name: Check the handheld image
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: GlassTube's parts, the Dock, the look
+        run: |
+          img=ghcr.io/${{ github.repository_owner }}/gill-os:latest
+          sudo docker pull -q "$img" || { echo "FAIL: image not pullable"; exit 1; }
+          sudo docker run --rm "$img" bash -c '
+            set -e
+            grep -E "^(NAME|VERSION)=" /usr/lib/os-release
+            rpm -q python3-pyside6 qt6-qtwebengine mpv-libs yt-dlp nodejs || true
+            python3 -c "import PySide6.QtWebEngineWidgets, PySide6.QtQuick; print(\"PASS: Qt with the sign-in browser\")"
+            python3 -c "import sys; sys.path.insert(0,\"/usr/share/gill-osaab/glasstube\"); import mpv, tube_core; print(\"PASS: libmpv and GlassTube load\")"
+            command -v ffmpeg node yt-dlp
+            ls /usr/share/gnome-shell/extensions | tr "\n" " "; echo
+            cat /etc/dconf/db/*.d/zz9-gill-os | head -6
+            ls /usr/share/applications/glasstube.desktop
+            echo "PASS: Gill(OS) image"'

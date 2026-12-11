@@ -126,6 +126,39 @@ class Store:
         s = self.settings()
         return s.get("signin_browser") or ("brave" if s.get("browser_cookies") else "")
 
+    # signed in with Google inside GlassTube: the sign-in window leaves YouTube's cookies here (only you can read it)
+    @property
+    def cookie_file(self):
+        return self.data / "youtube-cookies.txt"
+
+    def signed_in(self):
+        return self.cookie_file.exists()
+
+    def account(self):
+        """how GlassTube reaches your YouTube account: "google" (signed in here), a browser's name, or "" """
+        return "google" if self.signed_in() else self.signin_browser()
+
+    def save_cookies(self, cookies):
+        """cookies: [{domain, name, value, path, secure, expires}] -> a Netscape cookies file for yt-dlp"""
+        lines = ["# Netscape HTTP Cookie File", "# GlassTube: your YouTube sign-in"]
+        for c in cookies:
+            dom = c["domain"]
+            lines.append("\t".join([dom, "TRUE" if dom.startswith(".") else "FALSE", c.get("path") or "/",
+                                    "TRUE" if c.get("secure") else "FALSE", str(int(c.get("expires") or 0)),
+                                    c["name"], c["value"]]))
+        self.data.mkdir(parents=True, exist_ok=True)
+        tmp = self.cookie_file.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        tmp.replace(self.cookie_file)
+
+    def sign_out(self):
+        try:
+            self.cookie_file.unlink()
+        except OSError:
+            pass
+
     def history(self):
         return self._list("history")
 
@@ -246,8 +279,9 @@ def drop_shorts(videos, hide):
 class YtDlp:
     """Loads yt-dlp (our fresh copy first) and keeps it up to date in the background"""
 
-    def __init__(self, data=DATA, settings=None):
+    def __init__(self, data=DATA, settings=None, cookies=None):
         self.settings = settings or (lambda: {})
+        self.cookies = cookies or (lambda: "")
         self.data = Path(data)
         self.path = self.data / "yt-dlp"
         self._mod = None
@@ -309,7 +343,9 @@ class YtDlp:
         }
         s = self.settings()
         browser = s.get("signin_browser") or ("brave" if s.get("browser_cookies") else "")
-        if browser:
+        if self.cookies():  # signed in with Google inside GlassTube
+            o["cookiefile"] = self.cookies()
+        elif browser:
             o["cookiesfrombrowser"] = (browser,)
         o.update(extra)
         return o
@@ -328,7 +364,8 @@ class YtDlp:
 class Tube:
     def __init__(self, store=None, ytdlp=None, fetch=None):
         self.store = store or Store()
-        self.yt = ytdlp or YtDlp(settings=self.store.settings)
+        self.yt = ytdlp or YtDlp(settings=self.store.settings,
+                                 cookies=lambda: str(self.store.cookie_file) if self.store.signed_in() else "")
         self.fetch = fetch or self._fetch
         s = self.store.settings()
         if s.get("browser_cookies") and not s.get("signin_browser"):  # the old Brave switch
@@ -410,13 +447,16 @@ class Tube:
 
     def import_subscriptions(self):
         """your YouTube account's subscriptions (through the browser you're signed in with), added here"""
-        browser = self.store.signin_browser()
+        browser = self.store.account()
         if not browser:
-            raise ValueError("Choose the browser you're signed in to YouTube with first (Settings › YouTube account)")
+            raise ValueError("Sign in with Google first (Settings › YouTube account)")
         try:
             info = self.yt.extract("https://www.youtube.com/feed/channels", flat=True)
         except Exception as e:
             msg = str(e)
+            if browser == "google":
+                raise ValueError("YouTube didn't accept the sign-in: sign out and sign in again "
+                                 "(Settings › YouTube account)") from e
             if sys.platform == "win32" and browser != "firefox":
                 raise ValueError("Windows locks the sign-in of Chrome, Edge and Brave: sign in to YouTube in "
                                  "Firefox and choose Firefox, or import a Google Takeout file") from e
@@ -435,8 +475,8 @@ class Tube:
                 avatar = "https:" + avatar
             channels.append({"id": cid, "name": e.get("channel") or e.get("title") or cid, "avatar": avatar})
         if not channels:
-            raise ValueError("YouTube didn't show any subscriptions: check you're signed in on youtube.com in "
-                             f"{browser.title()}")
+            where = "GlassTube (sign in again)" if browser == "google" else browser.title()
+            raise ValueError(f"YouTube didn't show any subscriptions: check you're signed in, in {where}")
         added = self.store.add_subscriptions(channels)
         self.store.set_setting("subs_synced", int(time.time()))
         return {"found": len(channels), "added": added}
@@ -458,7 +498,7 @@ class Tube:
 
     def sync_subscriptions(self, max_age=24 * 3600):
         """once a day, bring in channels you subscribed to on YouTube since (signed in through a browser)"""
-        if not self.store.signin_browser():
+        if not self.store.account():
             return None
         if time.time() - (self.store.settings().get("subs_synced") or 0) < max_age:
             return None
@@ -469,7 +509,16 @@ class Tube:
             return None
 
     def home(self):
-        """subscriptions first; with none yet, what's trending"""
+        """signed in with Google: your YouTube recommendations; otherwise subscriptions first, then trending"""
+        if self.store.signed_in():
+            try:
+                info = self.yt.extract(":ytrec", flat=True, playlistend=48)
+                vids = drop_shorts([v for v in (from_flat(e) for e in info.get("entries") or []) if v],
+                                   self.store.settings().get("hide_shorts"))
+                if vids:
+                    return vids
+            except Exception:
+                pass  # fall back to the feed below
         if self.store.subscriptions():
             feed = self.subscriptions_feed()
             if feed:

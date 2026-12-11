@@ -7,6 +7,7 @@ on:
       - "tests/test_glasstube.py"
       - "tests/glasstube_fake.py"
       - "tools/glasstube-live.py"
+      - "tools/glasstube-signin-shot.py"
       - ".github/workflows/glasstube.yml"
   workflow_dispatch:
 
@@ -22,7 +23,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD":/src -w /src registry.fedoraproject.org/fedora:45 bash -c '
             set -e
-            dnf -y -q install python3-pyside6 mpv-libs yt-dlp nodejs ffmpeg-free qt6-qtsvg \
+            dnf -y -q install python3-pyside6 qt6-qtwebengine mpv-libs yt-dlp nodejs ffmpeg-free qt6-qtsvg \
               mesa-dri-drivers mesa-libEGL xorg-x11-server-Xvfb rsms-inter-fonts google-noto-color-emoji-fonts \
               python3-pillow procps-ng >/dev/null
             dnf -y -q install /usr/bin/xvfb-run >/dev/null 2>&1 || dnf -y -q install xvfb-run >/dev/null 2>&1 || true
@@ -38,6 +39,8 @@ jobs:
             n=$(ls artifacts/*.png | wc -l); echo "screenshots: $n"; [ "$n" -ge 10 ]
             unset GLASSTUBE_FAKE GLASSTUBE_FAKE_VIDEO
             timeout 300 python3 tools/glasstube-live.py 2>&1 | tee artifacts/live.txt | grep -E "PASS|FAIL|LIVE|yt-dlp" || true
+            QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox timeout 60 xvfb-run -a -s "-screen 0 1400x900x24" \
+              python3 tools/glasstube-signin-shot.py artifacts/signin.png 2>&1 | grep -E "SIGNIN|user agent|Error|Traceback" || true
             echo "PASS: GlassTube"'
       - name: Publish screenshots to the glasstube-shots branch
         if: always()

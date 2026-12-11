@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://schema.blue-build.org/module-list-v1.json
+# What Gill(OS) adds to Bazzite. Nothing of Bazzite's is removed or replaced.
+modules:
+  - type: files
+    files:
+      - source: gill-os
+        destination: /
+      - source: system/usr/share/gill-osaab/glasstube
+        destination: /usr/share/gill-osaab/glasstube
+
+  - type: dnf
+    install:
+      skip-unavailable: true
+      packages:
+        # GlassTube: Qt (with the sign-in browser), libmpv to play, yt-dlp to find videos,
+        # Node.js runs YouTube's player code for yt-dlp (Bazzite already has the full ffmpeg)
+        - python3-pyside6
+        - qt6-qtwebengine
+        - qt6-qtsvg
+        - qt6-qtmultimedia
+        - mpv-libs
+        - yt-dlp
+        - nodejs
+        - libnotify
+        - brightnessctl
+        - rsms-inter-fonts
+        # the Mac-style Dock and the glass blur (Bazzite may already have them)
+        - gnome-shell-extension-dash-to-dock
+        - gnome-shell-extension-blur-my-shell
+
+  - type: script
+    scripts:
+      - gill-os-setup.sh
