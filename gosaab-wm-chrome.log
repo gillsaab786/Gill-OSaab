@@ -1,0 +1,118 @@
+00:00:00.000 [INFO] [backend/backend.c:342] Loading user-specified backends due to WLR_BACKENDS: headless
+00:00:00.000 [INFO] [backend/headless/backend.c:60] Creating headless backend
+00:00:00.014 [INFO] [render/egl.c:205] Supported EGL client extensions: EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless
+00:00:00.024 [INFO] [util/env.c:9] Loading WLR_RENDERER_ALLOW_SOFTWARE option: 1
+00:00:00.024 [INFO] [render/egl.c:332] Using software rendering
+00:00:00.024 [INFO] [render/egl.c:369] Using EGL 1.5
+00:00:00.024 [INFO] [render/egl.c:370] Supported EGL display extensions: EGL_ANDROID_blob_cache EGL_ANDROID_native_fence_sync EGL_EXT_buffer_age EGL_EXT_config_select_group EGL_EXT_create_context_robustness EGL_EXT_image_dma_buf_import EGL_EXT_image_dma_buf_import_modifiers EGL_EXT_query_reset_notification_strategy EGL_EXT_surface_compression EGL_KHR_cl_event2 EGL_KHR_config_attribs EGL_KHR_context_flush_control EGL_KHR_create_context EGL_KHR_create_context_no_error EGL_KHR_fence_sync EGL_KHR_get_all_proc_addresses EGL_KHR_gl_colorspace EGL_KHR_gl_renderbuffer_image EGL_KHR_gl_texture_2D_image EGL_KHR_gl_texture_3D_image EGL_KHR_gl_texture_cubemap_image EGL_KHR_image EGL_KHR_image_base EGL_KHR_image_pixmap EGL_KHR_no_config_context EGL_KHR_reusable_sync EGL_KHR_surfaceless_context EGL_EXT_pixel_format_float EGL_KHR_wait_sync EGL_MESA_configless_context EGL_MESA_gl_interop EGL_MESA_image_dma_buf_export EGL_MESA_query_driver EGL_MESA_x11_native_visual_id 
+00:00:00.024 [INFO] [render/egl.c:372] Supported EGL device extensions: EGL_MESA_device_software EGL_EXT_device_drm_render_node
+00:00:00.024 [INFO] [render/egl.c:374] EGL vendor: Mesa Project
+00:00:00.034 [INFO] [render/fx_renderer/fx_renderer.c:473] Creating scenefx FX renderer
+00:00:00.034 [INFO] [render/fx_renderer/fx_renderer.c:474] Using OpenGL ES 3.2 Mesa 26.2.8
+00:00:00.034 [INFO] [render/fx_renderer/fx_renderer.c:475] GL vendor: Mesa
+00:00:00.034 [INFO] [render/fx_renderer/fx_renderer.c:476] GL renderer: llvmpipe (LLVM 23.1.5, 256 bits)
+00:00:00.034 [INFO] [render/fx_renderer/fx_renderer.c:477] Supported FX extensions: GL_EXT_blend_minmax GL_EXT_multi_draw_arrays GL_EXT_texture_filter_anisotropic GL_EXT_texture_compression_s3tc GL_EXT_texture_compression_dxt1 GL_EXT_texture_compression_rgtc GL_EXT_texture_format_BGRA8888 GL_OES_compressed_ETC1_RGB8_texture GL_OES_depth24 GL_OES_element_index_uint GL_OES_fbo_render_mipmap GL_OES_mapbuffer GL_OES_rgb8_rgba8 GL_OES_standard_derivatives GL_OES_stencil8 GL_OES_texture_3D GL_OES_texture_float GL_OES_texture_float_linear GL_OES_texture_half_float GL_OES_texture_half_float_linear GL_OES_texture_npot GL_OES_vertex_half_float GL_EXT_draw_instanced GL_EXT_texture_sRGB_decode GL_OES_EGL_image GL_OES_depth_texture GL_OES_packed_depth_stencil GL_EXT_texture_type_2_10_10_10_REV GL_NV_conditional_render GL_OES_get_program_binary GL_APPLE_texture_max_level GL_EXT_discard_framebuffer GL_EXT_read_format_bgra GL_EXT_texture_storage GL_NV_pack_subimage GL_NV_texture_barrier GL_EXT_frag_depth GL_NV_fbo_color_attachments GL_OES_EGL_image_external GL_OES_EGL_sync GL_OES_vertex_array_object GL_OES_viewport_array GL_ANGLE_pack_reverse_row_order GL_ANGLE_texture_compression_dxt3 GL_ANGLE_texture_compression_dxt5 GL_EXT_occlusion_query_boolean GL_EXT_robustness GL_EXT_sRGB GL_EXT_texture_rg GL_EXT_unpack_subimage GL_NV_draw_buffers GL_NV_read_buffer GL_NV_read_depth GL_NV_read_depth_stencil GL_NV_read_stencil GL_APPLE_sync GL_EXT_draw_buffers GL_EXT_instanced_arrays GL_EXT_map_buffer_range GL_EXT_shadow_samplers GL_KHR_debug GL_KHR_robustness GL_KHR_texture_compression_astc_ldr GL_NV_generate_mipmap_sRGB GL_NV_pixel_buffer_object GL_OES_depth_texture_cube_map GL_OES_required_internalformat GL_OES_surfaceless_context GL_EXT_color_buffer_float GL_EXT_debug_label GL_EXT_sRGB_write_control GL_EXT_separate_shader_objects GL_EXT_shader_framebuffer_fetch GL_EXT_shader_group_vote GL_EXT_shader_implicit_conversions GL_EXT_shader_integer_mix GL_EXT_tessellation_point_size GL_EXT_tessellation_shader GL_ANDROID_extension_pack_es31a GL_ARM_shader_framebuffer_fetch_depth_stencil GL_EXT_base_instance GL_EXT_compressed_ETC1_RGB8_sub_texture GL_EXT_copy_image GL_EXT_draw_buffers_indexed GL_EXT_draw_elements_base_vertex GL_EXT_gpu_shader5 GL_EXT_multi_draw_indirect GL_EXT_polygon_offset_clamp GL_EXT_primitive_bounding_box GL_EXT_render_snorm GL_EXT_shader_io_blocks GL_EXT_texture_border_clamp GL_EXT_texture_buffer GL_EXT_texture_cube_map_array GL_EXT_texture_norm16 GL_EXT_texture_view GL_KHR_blend_equation_advanced GL_KHR_blend_equation_advanced_coherent GL_KHR_context_flush_control GL_KHR_robust_buffer_access_behavior GL_NV_image_formats GL_NV_shader_noperspective_interpolation GL_OES_copy_image GL_OES_draw_buffers_indexed GL_OES_draw_elements_base_vertex GL_OES_gpu_shader5 GL_OES_primitive_bounding_box GL_OES_sample_shading GL_OES_sample_variables GL_OES_shader_io_blocks GL_OES_shader_multisample_interpolation GL_OES_tessellation_point_size GL_OES_tessellation_shader GL_OES_texture_border_clamp GL_OES_texture_buffer GL_OES_texture_cube_map_array GL_OES_texture_stencil8 GL_OES_texture_storage_multisample_2d_array GL_OES_texture_view GL_EXT_blend_func_extended GL_EXT_buffer_storage GL_EXT_float_blend GL_EXT_geometry_point_size GL_EXT_geometry_shader GL_EXT_texture_filter_minmax GL_EXT_texture_sRGB_R8 GL_EXT_texture_sRGB_RG8 GL_KHR_no_error GL_KHR_texture_compression_astc_sliced_3d GL_NV_sample_locations GL_OES_EGL_image_external_essl3 GL_OES_geometry_point_size GL_OES_geometry_shader GL_OES_shader_image_atomic GL_EXT_clear_texture GL_EXT_clip_cull_distance GL_EXT_conservative_depth GL_EXT_disjoint_timer_query GL_EXT_texture_compression_s3tc_srgb GL_MESA_shader_integer_functions GL_EXT_clip_control GL_EXT_color_buffer_half_float GL_EXT_memory_object GL_EXT_memory_object_fd GL_EXT_texture_compression_bptc GL_EXT_texture_mirror_clamp_to_edge GL_KHR_parallel_shader_compile GL_NV_alpha_to_coverage_dither_control GL_EXT_EGL_image_storage GL_EXT_shader_framebuffer_fetch_non_coherent GL_EXT_texture_shadow_lod GL_MESA_framebuffer_flip_y GL_OVR_multiview GL_OVR_multiview2 GL_EXT_depth_clamp GL_EXT_texture_query_lod GL_MESA_sampler_objects GL_EXT_EGL_image_storage_compression GL_EXT_texture_storage_compression GL_MESA_bgra GL_EXT_mesh_shader GL_EXT_shader_clock 
+00:00:00.045 [INFO] [render/fx_renderer/fx_renderer.c:585] FX RENDERER: Shaders Initialized Successfully
+00:00:00.054 [INFO] [backend/headless/backend.c:17] Starting headless backend
+00:00:00.060 [INFO] [../gosaab-wm.c:5667] X11 apps: xwayland-satellite on DISPLAY=:0
+00:00:00.062 [INFO] [../gosaab-wm.c:5931] gosaab-wm 0.4.0 running on WAYLAND_DISPLAY=wayland-0
+ 2026-12-11T18:33:24.042Z INFO  xwayland_satellite > Starting xwayland-satellite version 0.8.3
+2026-12-11 18:33:24 - [main.c:332] Found config * for output HEADLESS-1 ((null))
+ 2026-12-11T18:33:24.155Z INFO  xwayland_process   > Main linux-dmabuf device has no render node
+ 2026-12-11T18:33:24.155Z INFO  xwayland_process   > EGL setup failed, disabling glamor
+ 2026-12-11T18:33:24.155Z INFO  xwayland_process   > Failed to initialize glamor, falling back to sw
+ 2026-12-11T18:33:24.186Z INFO  xwayland_process   > The XKEYBOARD keymap compiler (xkbcomp) reports:
+ 2026-12-11T18:33:24.186Z INFO  xwayland_process   > > Warning:          Multiple symbols for level 1/group 1 on key <FK23>
+ 2026-12-11T18:33:24.186Z INFO  xwayland_process   > >                   Using F23, ignoring XF86TouchpadOff
+ 2026-12-11T18:33:24.186Z INFO  xwayland_process   > > Warning:          Symbol map for key <FK23> redefined
+ 2026-12-11T18:33:24.186Z INFO  xwayland_process   > >                   Using last definition for conflicting fields
+ 2026-12-11T18:33:24.186Z INFO  xwayland_process   > > Warning:          Symbol map for key <FK24> redefined
+ 2026-12-11T18:33:24.186Z INFO  xwayland_process   > >                   Using last definition for conflicting fields
+ 2026-12-11T18:33:24.187Z INFO  xwayland_process   > > Warning:          Could not resolve keysym XF86ElectronicPrivacyScreenOn
+ 2026-12-11T18:33:24.187Z INFO  xwayland_process   > > Warning:          Could not resolve keysym XF86ElectronicPrivacyScreenOff
+ 2026-12-11T18:33:24.187Z INFO  xwayland_process   > > Warning:          Could not resolve keysym XF86ActionOnSelection
+ 2026-12-11T18:33:24.187Z INFO  xwayland_process   > > Warning:          Could not resolve keysym XF86ContextualInsert
+ 2026-12-11T18:33:24.187Z INFO  xwayland_process   > > Warning:          Could not resolve keysym XF86ContextualQuery
+ 2026-12-11T18:33:24.187Z INFO  xwayland_process   > Errors from xkbcomp are not fatal to the X server
+ 2026-12-11T18:33:24.189Z INFO  xwayland_satellite::xstate > xfixes version: 1.0
+ 2026-12-11T18:33:24.190Z INFO  xwayland_satellite         > Connected to Xwayland on :0
+ 2026-12-11T18:33:24.190Z INFO  xwayland_satellite         > Successfully notified systemd of ready state.
+00:00:01.488 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 600x390, surface 600x390
+00:00:03.802 [INFO] [../gosaab-wm.c:5578] test move 1239,344: pointer focus (nil), caps 1
+00:00:04.503 [INFO] [../gosaab-wm.c:5578] test move 1239,644: pointer focus 0x67d5ae0, caps 1
+00:00:04.803 [INFO] [../gosaab-wm.c:5578] test move 1239,344: pointer focus (nil), caps 1
+00:00:06.633 [INFO] [../gosaab-wm.c:5578] test move 1196,344: pointer focus (nil), caps 1
+00:00:08.235 [INFO] [../gosaab-wm.c:5578] test move 300,900: pointer focus (nil), caps 1
+00:00:13.845 [INFO] [../gosaab-wm.c:5578] test move 960,0: pointer focus (nil), caps 1
+00:00:16.453 [INFO] [../gosaab-wm.c:5578] test move 300,900: pointer focus (nil), caps 1
+00:00:18.455 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 480x260, surface 480x260
+00:00:22.353 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 480x260, surface 480x260
+00:00:24.566 [INFO] [../gosaab-wm.c:2654] into the bin (Trash): foot
+Could not find "gill-osaab" config directory in any valid config path.
+Could not find "gill-osaab" config directory in any valid config path.
+00:00:27.284 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 450x286, surface 450x286
+00:00:27.878 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 540x338, surface 540x338
+00:00:28.480 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 630x390, surface 630x390
+00:00:30.682 [INFO] [../gosaab-wm.c:1681] overview card 0: foot at 322,254 (card 548x340)
+00:00:30.683 [INFO] [../gosaab-wm.c:1681] overview card 1: foot at 898,254 (card 548x340)
+00:00:30.683 [INFO] [../gosaab-wm.c:1681] overview card 2: foot at 1474,254 (card 548x340)
+00:00:30.685 [INFO] [../gosaab-wm.c:1687] overview bin at 1796,470 84x140
+00:00:33.588 [INFO] [../gosaab-wm.c:1361] space 2
+00:00:35.076 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 420x208, surface 420x208
+00:00:36.993 [INFO] [../gosaab-wm.c:1361] space 1
+00:00:38.494 [INFO] [../gosaab-wm.c:1361] space 3
+00:00:39.997 [INFO] [../gosaab-wm.c:1361] space 1
+00:00:43.501 [INFO] [../gosaab-wm.c:1681] overview card 0: foot at 322,254 (card 548x340)
+00:00:43.502 [INFO] [../gosaab-wm.c:1681] overview card 1: foot at 898,254 (card 548x340)
+00:00:43.502 [INFO] [../gosaab-wm.c:1687] overview bin at 1796,470 84x140
+00:00:46.809 [INFO] [../gosaab-wm.c:1681] overview card 0: foot at 322,254 (card 548x340)
+00:00:46.810 [INFO] [../gosaab-wm.c:1681] overview card 1: foot at 898,254 (card 548x340)
+00:00:46.810 [INFO] [../gosaab-wm.c:1687] overview bin at 1796,470 84x140
+00:00:52.325 [INFO] [../gosaab-wm.c:5578] test move 1120,396: pointer focus (nil), caps 1
+Could not find "gill-osaab" config directory in any valid config path.
+00:00:56.947 [INFO] [../gosaab-wm.c:4844] back gesture: Back key sent to the focused app (none has the keyboard)
+00:01:05.265 [INFO] [../gosaab-wm.c:2654] into the bin (Trash): foot
+Could not find "gill-osaab" config directory in any valid config path.
+Could not find "gill-osaab" config directory in any valid config path.
+00:01:08.084 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 420x234, surface 420x234
+00:01:08.585 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 420x234, surface 420x234
+00:01:09.087 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 420x234, surface 420x234
+00:01:09.589 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 420x234, surface 420x234
+00:01:10.090 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 420x234, surface 420x234
+00:01:11.881 [INFO] [../gosaab-wm.c:1681] overview card 0: foot at 322,254 (card 548x340)
+00:01:11.881 [INFO] [../gosaab-wm.c:1681] overview card 1: foot at 898,254 (card 548x340)
+00:01:11.882 [INFO] [../gosaab-wm.c:1681] overview card 2: foot at 1474,254 (card 548x340)
+00:01:11.882 [INFO] [../gosaab-wm.c:1681] overview card 3: foot at 322,662 (card 548x340)
+00:01:11.883 [INFO] [../gosaab-wm.c:1681] overview card 4: foot at 898,662 (card 548x340)
+00:01:11.883 [INFO] [../gosaab-wm.c:1687] overview bin at 1796,470 84x140
+00:01:13.184 [INFO] [../gosaab-wm.c:1752] overview: close foot
+Could not find "gill-osaab" config directory in any valid config path.
+00:01:13.338 [INFO] [../gosaab-wm.c:2654] into the bin (Mission Control): foot
+Could not find "gill-osaab" config directory in any valid config path.
+00:01:15.004 [INFO] [../gosaab-wm.c:1752] overview: close foot
+Could not find "gill-osaab" config directory in any valid config path.
+00:01:15.157 [INFO] [../gosaab-wm.c:2654] into the bin (Mission Control): foot
+Could not find "gill-osaab" config directory in any valid config path.
+00:01:16.413 [INFO] [../gosaab-wm.c:2654] into the bin (Mission Control): foot
+Could not find "gill-osaab" config directory in any valid config path.
+00:01:18.220 [INFO] [../gosaab-wm.c:1631] overview: clear all (2 apps)
+00:01:18.224 [INFO] [../gosaab-wm.c:2654] into the bin (Mission Control): foot
+00:01:18.233 [INFO] [../gosaab-wm.c:2654] into the bin (Mission Control): foot
+Could not find "gill-osaab" config directory in any valid config path.
+Could not find "gill-osaab" config directory in any valid config path.
+Could not find "gill-osaab" config directory in any valid config path.
+00:01:21.005 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 420x234, surface 420x234
+00:01:22.558 [INFO] [../gosaab-wm.c:5118] swipe up: minimising foot
+Could not find "gill-osaab" config directory in any valid config path.
+00:01:25.163 [INFO] [../gosaab-wm.c:5090] desktop swipe down: Control Centre
+Could not find "gill-osaab" config directory in any valid config path.
+00:01:25.768 [INFO] [../gosaab-wm.c:5068] swipe up from the corner: Activity
+Could not find "gill-osaab" config directory in any valid config path.
+00:01:26.201 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 420x234, surface 420x234
+00:01:27.774 [INFO] [../gosaab-wm.c:4629] three-finger swipe up: recent apps open
+00:01:27.775 [INFO] [../gosaab-wm.c:1681] overview card 0: foot at 322,254 (card 548x340)
+00:01:27.776 [INFO] [../gosaab-wm.c:1687] overview bin at 1796,470 84x140
+00:01:28.980 [INFO] [../gosaab-wm.c:4626] three-finger swipe up: home screen
+00:01:28.983 [INFO] [../gosaab-wm.c:4617] home screen: 1 apps into the Dock
+00:01:31.324 [INFO] [../gosaab-wm.c:2290] map foot: geometry 0,0 420x234, surface 420x234
+00:01:33.590 [INFO] [../gosaab-wm.c:4741] title bar tapped: full screen on
