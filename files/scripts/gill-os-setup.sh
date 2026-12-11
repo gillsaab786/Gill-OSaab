@@ -29,7 +29,11 @@ want = ["dash-to-dock@micxgx.gmail.com", "blur-my-shell@aunetx"]
 for ext in want:
     if ext in installed:
         enabled.append(ext)
-enabled = list(dict.fromkeys(enabled))
+# no genie/lamp minimising or burning windows (plain macOS-style windows), and no hot edge at the bottom
+# (that's where the Dock is)
+NOT = {"compiz-alike-magic-lamp-effect@hermes83.github.com", "compiz-windows-effect@hermes83.github.com",
+       "burn-my-windows@schneegans.github.com", "hotedge@jonathan.jdoda.ca"}
+enabled = [e for e in dict.fromkeys(enabled) if e not in NOT]
 favorites = list(dict.fromkeys(favorites)) or ["org.gnome.Nautilus.desktop", "steam.desktop"]
 if "glasstube.desktop" not in favorites:
     favorites.insert(min(2, len(favorites)), "glasstube.desktop")
